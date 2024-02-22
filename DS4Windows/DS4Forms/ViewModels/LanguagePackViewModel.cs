@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -15,13 +33,6 @@ namespace DS4WinWPF.DS4Forms.ViewModels
     {
         private List<LangPackItem> langPackList;
         private const string invariantCultureTextValue = "No (English UI)";
-
-        // If probing path has been changed in App.config, add the same string here.
-        private const string probingPath = "Lang";
-
-        // Filter language assembly file names in order to ont include irrelevant assemblies to the combo box.
-        private const string languageAssemblyName = "DS4Windows.resources.dll";
-        //private const string languageAssemblyName = "DS4WinWPF.resources.dll";
 
         private int selectedIndex;
 
@@ -87,7 +98,7 @@ namespace DS4WinWPF.DS4Forms.ViewModels
         {
             // Find the location where application installed.
             string exeLocation = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-            List<string> lookupPaths = probingPath.Split(';')
+            List<string> lookupPaths = Global.PROBING_PATH.Split(';')
                 .Select(path => Path.Combine(exeLocation, path))
                 .Where(path => path != exeLocation)
                 .ToList();
@@ -103,7 +114,8 @@ namespace DS4WinWPF.DS4Forms.ViewModels
 
         private bool IsLanguageAssemblyAvailable(List<string> lookupPaths, CultureInfo culture)
         {
-            return lookupPaths.Select(path => Path.Combine(path, culture.Name, languageAssemblyName))
+            return lookupPaths.Select(path => Path.Combine(path, culture.Name,
+                Global.LANGUAGE_ASSEMBLY_NAME))
                 .Where(path => File.Exists(path))
                 .Count() > 0;
         }

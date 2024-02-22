@@ -1,5 +1,24 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading;
 using FakerInputWrapper;
 
@@ -16,7 +35,7 @@ namespace DS4Windows.DS4Control
         public const uint MODIFIER_ENHANCED = 2147483648;
 
         private const double ABSOLUTE_MOUSE_COOR_MAX = 32767.0;
-
+        private const int MAX_NORMAL_KEY_PRESSED = 6;
         private FakerInput fakerInput = null;
         private RelativeMouseReport mouseReport = new RelativeMouseReport();
         private AbsoluteMouseReport absoluteMouseReport = new AbsoluteMouseReport();
@@ -48,7 +67,18 @@ namespace DS4Windows.DS4Control
         public override bool Disconnect()
         {
             Release();
-            fakerInput.Disconnect();
+            // Add small delay before trying to perform disconnect. Precaution from
+            // test mapper
+            Thread.Sleep(100);
+            try
+            {
+                fakerInput.Disconnect();
+            }
+            catch (SEHException)
+            {
+                // Ignore
+            }
+
             return !fakerInput.IsConnected();
         }
 
@@ -133,7 +163,7 @@ namespace DS4Windows.DS4Control
             if (key < MODIFIER_MASK)
             {
                 KeyboardKey temp = (KeyboardKey)key;
-                if (!pressedKeys.Contains(temp))
+                if (!pressedKeys.Contains(temp) && pressedKeys.Count <= MAX_NORMAL_KEY_PRESSED)
                 {
                     keyReport.KeyDown(temp);
                     pressedKeys.Add(temp);
@@ -172,7 +202,7 @@ namespace DS4Windows.DS4Control
             if (key < MODIFIER_MASK)
             {
                 KeyboardKey temp = (KeyboardKey)key;
-                if (!pressedKeys.Contains(temp))
+                if (!pressedKeys.Contains(temp) && pressedKeys.Count <= MAX_NORMAL_KEY_PRESSED)
                 {
                     keyReport.KeyDown(temp);
                     pressedKeys.Add(temp);

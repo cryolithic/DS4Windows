@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -27,6 +45,7 @@ namespace DS4WinWPF.DS4Control
             Bound = 1,
         }
 
+        public const int INPUT_INDEX_DEFAULT = -1;
         private AttachedStatus attachedStatus;
         private OutputDevice outputDevice;
         private ReserveStatus reserveStatus;
@@ -35,6 +54,20 @@ namespace DS4WinWPF.DS4Control
         private OutContType currentType;
         private int index;
         public int Index => index;
+
+        private int inputIndex = INPUT_INDEX_DEFAULT;
+        public int InputIndex
+        {
+            get => inputIndex;
+            set => inputIndex = value;
+        }
+
+        private string inputDisplayString = string.Empty;
+        public string InputDisplayString
+        {
+            get => inputDisplayString;
+            set => inputDisplayString = value;
+        }
 
         /// <summary>
         /// Connection status of virtual output controller
@@ -118,11 +151,13 @@ namespace DS4WinWPF.DS4Control
             }
         }
 
-        public void AttachedDevice(OutputDevice outputDevice, OutContType contType)
+        public void AttachedDevice(OutputDevice outputDevice, OutContType contType, int inIdx, string inDisplayString)
         {
             this.outputDevice = outputDevice;
             attachedStatus = AttachedStatus.Attached;
             currentType = contType;
+            inputIndex = inIdx;
+            inputDisplayString = inDisplayString;
             //desiredType = contType;
         }
 
@@ -138,6 +173,9 @@ namespace DS4WinWPF.DS4Control
                 {
                     PermanentType = OutContType.None;
                 }
+
+                inputIndex = INPUT_INDEX_DEFAULT;
+                inputDisplayString = string.Empty;
             }
         }
 

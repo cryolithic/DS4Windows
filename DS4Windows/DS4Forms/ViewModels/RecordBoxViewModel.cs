@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -301,6 +319,28 @@ namespace DS4WinWPF.DS4Forms.ViewModels
                 macroSteps.Insert(appendIndex, item);
                 appendIndex++;
             }
+
+            // If recording and not using delays already, check action type
+            // and insert small wait period on Key ActDown. Needed
+            // for some apps so events are not skipped in an event queue
+            if (recording && !recordDelays &&
+                step.ActType == MacroStep.StepType.ActDown &&
+                step.OutputType == MacroStep.StepOutput.Key)
+            {
+                // 300 + WaitTime (ms)
+                MacroStep waitstep = new MacroStep(MacroStep.WAIT_OFFSET + 50, $"Wait 50ms",
+                    MacroStep.StepType.Wait, MacroStep.StepOutput.None);
+                item = new MacroStepItem(waitstep);
+                if (appendIndex == -1)
+                {
+                    macroSteps.Add(item);
+                }
+                else
+                {
+                    macroSteps.Insert(appendIndex, item);
+                    appendIndex++;
+                }
+            }
         }
 
         public void InsertMacroStep(int index, MacroStep step)
@@ -353,7 +393,7 @@ namespace DS4WinWPF.DS4Forms.ViewModels
                     int macroValue = Global.macroDS4Values[dc];
                     ds4InputMap.TryGetValue((int)dc, out bool isdown);
                     keysdownMap.TryGetValue(macroValue, out bool outputExists);
-                    if (!isdown && Mapping.getBoolMapping(0, dc, cState, null, tp))
+                    if (!isdown && Mapping.GetBoolMappingExternal(0, dc, cState, null, tp))
                     {
                         MacroStep step = new MacroStep(macroValue, MacroParser.macroInputNames[macroValue],
                                 MacroStep.StepType.ActDown, MacroStep.StepOutput.Button);
@@ -364,7 +404,7 @@ namespace DS4WinWPF.DS4Forms.ViewModels
                             keysdownMap.Add(macroValue, true);
                         }
                     }
-                    else if (isdown && !Mapping.getBoolMapping(0, dc, cState, null, tp))
+                    else if (isdown && !Mapping.GetBoolMappingExternal(0, dc, cState, null, tp))
                     {
                         MacroStep step = new MacroStep(macroValue, MacroParser.macroInputNames[macroValue],
                                 MacroStep.StepType.ActUp, MacroStep.StepOutput.Button);
@@ -393,18 +433,18 @@ namespace DS4WinWPF.DS4Forms.ViewModels
     {
         private static string[] imageSources = new string[]
         {
-            $"/DS4Windows;component/Resources/{(string)App.Current.FindResource("KeyDownImg")}",
-            $"/DS4Windows;component/Resources/{(string)App.Current.FindResource("KeyUpImg")}",
-            $"/DS4Windows;component/Resources/{(string)App.Current.FindResource("ClockImg")}",
+            $"{Global.RESOURCES_PREFIX}/{(string)App.Current.FindResource("KeyDownImg")}",
+            $"{Global.RESOURCES_PREFIX}/{(string)App.Current.FindResource("KeyUpImg")}",
+            $"{Global.RESOURCES_PREFIX}/{(string)App.Current.FindResource("ClockImg")}",
         };
 
         public static void CacheImgLocations()
         {
             imageSources = new string[]
             {
-                $"/DS4Windows;component/Resources/{(string)App.Current.FindResource("KeyDownImg")}",
-                $"/DS4Windows;component/Resources/{(string)App.Current.FindResource("KeyUpImg")}",
-                $"/DS4Windows;component/Resources/{(string)App.Current.FindResource("ClockImg")}",
+                $"{Global.RESOURCES_PREFIX}/{(string)App.Current.FindResource("KeyDownImg")}",
+                $"{Global.RESOURCES_PREFIX}/{(string)App.Current.FindResource("KeyUpImg")}",
+                $"{Global.RESOURCES_PREFIX}/{(string)App.Current.FindResource("ClockImg")}",
             };
         }
 

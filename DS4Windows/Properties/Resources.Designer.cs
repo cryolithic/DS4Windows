@@ -19,7 +19,7 @@ namespace DS4WinWPF.Properties {
     // class via a tool like ResGen or Visual Studio.
     // To add or remove a member, edit your .ResX file then rerun ResGen
     // with the /str option, or rebuild your VS project.
-    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "16.0.0.0")]
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("System.Resources.Tools.StronglyTypedResourceBuilder", "17.0.0.0")]
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
     [global::System.Runtime.CompilerServices.CompilerGeneratedAttribute()]
     public class Resources {
@@ -955,6 +955,15 @@ namespace DS4WinWPF.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Enable OSC Server. Listen to port on all addresses..
+        /// </summary>
+        public static string OscServer {
+            get {
+                return ResourceManager.GetString("OscServer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to , other location files will be deleted.
         /// </summary>
         public static string OtherFileLocation {
@@ -1536,6 +1545,15 @@ namespace DS4WinWPF.Properties {
         public static string UseControllerForMapping {
             get {
                 return ResourceManager.GetString("UseControllerForMapping", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Controller {0} is using temp Profile &quot;{1}&quot;.
+        /// </summary>
+        public static string UsingAutoTempProfile {
+            get {
+                return ResourceManager.GetString("UsingAutoTempProfile", resourceCulture);
             }
         }
         

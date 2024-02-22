@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -109,13 +127,32 @@ namespace DS4Windows.InputDevices
             }
         }
 
-        public enum HapticIntensity : uint
+        public enum RumbleEmulationMode
         {
-            Low,
-            Medium,
-            High,
+            Accurate,
+            Legacy,
+            Disabled,
+            Passthru,
+        }
+   
+        public enum HapticPowerLevelFriendlyName : ushort
+        {
+            Str100 = 0,
+            Str87 = 1,
+            Str75 = 2,
+            Str62 = 3,
+            Str50 = 4,
+            Str37 = 5,
+            Str25 = 6,
+            Str12 = 7,
         }
 
+        public enum DeviceSubType : ushort
+        {
+            DualSense,
+            DSEdge,
+        }
+        
         private const int BT_REPORT_OFFSET = 2;
         private InputReportDataBytes dataBytes;
         protected new const int BT_OUTPUT_REPORT_LENGTH = 78;
@@ -132,6 +169,7 @@ namespace DS4Windows.InputDevices
         private new const byte USB_OUTPUT_CHANGE_LENGTH = 48;
         private const int OUTPUT_MIN_COUNT_BT = 20;
         private const byte LED_PLAYER_BAR_TOGGLE = 0x10;
+        private const int FEATURE_FIRMWARE_INFO_ID = 0x20;
         private bool timeStampInit = false;
         private uint timeStampPrevious = 0;
         private uint deltaTimeCurrent = 0;
@@ -144,30 +182,29 @@ namespace DS4Windows.InputDevices
 
         private byte activePlayerLEDMask = 0x00;
 
-        private byte hapticsIntensityByte = 0x02;
-        public HapticIntensity HapticChoice {
-            set
-            {
-                switch (value)
-                {
-                    case HapticIntensity.Low:
-                        hapticsIntensityByte = 0x05;
-                        break;
-                    case HapticIntensity.High:
-                        hapticsIntensityByte = 0x00;
-                        break;
-                    case HapticIntensity.Medium:
-                    default:
-                        hapticsIntensityByte = 0x02;
-                        break;
-                }
-            }
+        private byte hapticPowerLevel = (byte)HapticPowerLevelFriendlyName.Str100;
+        public byte HapticPowerLevel
+        {
+            get => hapticPowerLevel;
+            set => hapticPowerLevel = value;
         }
+
+        protected bool useRumble = true;
+        public bool UseRumble { get => useRumble; set => useRumble = value; }
+
+        // Accurate rumble emulation mode requires 2.24 firmware or newer. On official hardware it takes priority over normal/legacy rumble
+        protected bool useAccurateRumble = true; 
+        public bool UseAccurateRumble { get => useAccurateRumble; set => useAccurateRumble = value; }
 
         private TriggerEffectData l2EffectData;
         private TriggerEffectData r2EffectData;
 
         private byte muteLEDByte = 0x00;
+        private uint hwVersion;
+        private uint fwVersion;
+        private uint updateVersion;
+        private DeviceSubType subType = DeviceSubType.DualSense;
+        public DeviceSubType SubType => subType;
 
         private DualSenseControllerOptions nativeOptionsStore;
         public DualSenseControllerOptions NativeOptionsStore { get => nativeOptionsStore; }
@@ -194,11 +231,14 @@ namespace DS4Windows.InputDevices
         {
             HidDevice hidDevice = hDevice;
             deviceType = InputDeviceType.DualSense;
+            DetermineSubType(hidDevice);
+
             gyroMouseSensSettings = new GyroMouseSensDualSense();
             optionsStore = nativeOptionsStore = new DualSenseControllerOptions(deviceType);
             SetupOptionsEvents();
 
             conType = DetermineConnectionType(hDevice);
+            Mac = hDevice.ReadSerial(SerialReportID);
 
             if (conType == ConnectionType.USB)
             {
@@ -227,6 +267,44 @@ namespace DS4Windows.InputDevices
             if (runCalib)
                 RefreshCalibration();
 
+            // Attempt to grab hardware, firmware, and update version
+            // data from DualSense controller. Referenced hid-playstation Linux
+            // driver
+            byte[] firmwareInfoData = new byte[64];
+            firmwareInfoData[0] = FEATURE_FIRMWARE_INFO_ID;
+            bool featureFirmRead = false;
+            if (conType == ConnectionType.BT)
+            {
+                featureFirmRead = ReadBTFeatureReport(firmwareInfoData, 64);
+            }
+            else
+            {
+                featureFirmRead = hDevice.readFeatureData(firmwareInfoData);
+            }
+
+            if (featureFirmRead)
+            {
+                hwVersion = firmwareInfoData[24] |
+                    (uint)(firmwareInfoData[25] << 8) |
+                    (uint)(firmwareInfoData[26] << 16) |
+                    (uint)(firmwareInfoData[27] << 24);
+
+                fwVersion = firmwareInfoData[28] |
+                    (uint)(firmwareInfoData[29] << 8) |
+                    (uint)(firmwareInfoData[30] << 16) |
+                    (uint)(firmwareInfoData[31] << 24);
+
+                updateVersion = firmwareInfoData[44] | (uint)(firmwareInfoData[45] << 8);
+
+                // Accurate rumble defaults to true. Made device default to false if
+                // grabbed update version is too old
+                int versionCheckAccurate = DSFeatureVersion(2, 21);
+                if (updateVersion < versionCheckAccurate)
+                {
+                    useAccurateRumble = false;
+                }
+            }
+
             if (!hDevice.IsFileStreamOpen())
             {
                 hDevice.OpenFileStream(outputReport.Length);
@@ -237,6 +315,52 @@ namespace DS4Windows.InputDevices
             if (conType == ConnectionType.BT)
             {
                 SendInitialBTOutputReport();
+            }
+        }
+
+        private bool ReadBTFeatureReport(byte[] buffer, int size)
+        {
+            bool result = true;
+            bool found = false;
+            int crc32Pos = size - 4;
+            for (int tries = 0; !found && tries < 5; tries++)
+            {
+                hDevice.readFeatureData(buffer);
+                uint recvCrc32 = buffer[crc32Pos] |
+                                (uint)(buffer[crc32Pos + 1] << 8) |
+                                (uint)(buffer[crc32Pos + 2] << 16) |
+                                (uint)(buffer[crc32Pos + 3] << 24);
+
+                uint calcCrc32 = ~Crc32Algorithm.Compute(new byte[] { 0xA3 });
+                calcCrc32 = ~Crc32Algorithm.CalculateBasicHash(ref calcCrc32, ref buffer, 0, crc32Pos);
+                bool validCrc = recvCrc32 == calcCrc32;
+                if (!validCrc && tries >= 5)
+                {
+                    AppLogger.LogToGui("Feature report read failure", true);
+                    continue;
+                }
+                else if (validCrc)
+                {
+                    found = true;
+                }
+            }
+
+            result = found;
+            return result;
+        }
+
+        private int DSFeatureVersion(int major, int minor)
+        {
+            return ((major & 0xFF) << 8 | (minor & 0xFF));
+        }
+
+        private void DetermineSubType(HidDevice hidDevice)
+        {
+            subType = DeviceSubType.DualSense;
+            if (hidDevice.Attributes.VendorId == DS4Devices.SONY_VID &&
+                hidDevice.Attributes.ProductId == 0x0DF2)
+            {
+                subType = DeviceSubType.DSEdge;
             }
         }
 
@@ -554,6 +678,8 @@ namespace DS4Windows.InputDevices
                     cState.RY = inputReport[4 + reportOffset];
                     cState.L2 = inputReport[5 + reportOffset];
                     cState.R2 = inputReport[6 + reportOffset];
+                    cState.L2Raw = cState.L2;
+                    cState.R2Raw = cState.R2;
 
                     // DS4 Frame Counter range is [0-127]. DS version range is [0-255]. Convert
                     cState.FrameCounter = (byte)(inputReport[7 + reportOffset] % 128);
@@ -596,6 +722,10 @@ namespace DS4Windows.InputDevices
                     cState.TouchButton = (tempByte & 0x02) != 0;
                     cState.OutputTouchButton = cState.TouchButton;
                     cState.Mute = (tempByte & (1 << 2)) != 0;
+                    cState.FnL = (tempByte & (1 << 4)) != 0;
+                    cState.FnR = (tempByte & (1 << 5)) != 0;
+                    cState.BLP = (tempByte & (1 << 6)) != 0;
+                    cState.BRP = (tempByte & (1 << 7)) != 0;
 
                     if ((this.featureSet & VidPidFeatureSet.NoBatteryReading) == 0)
                     {
@@ -695,7 +825,7 @@ namespace DS4Windows.InputDevices
                     cState.TrackPadTouch0.X = (short)(((ushort)(inputReport[35+reportOffset] & 0x0f) << 8) | (ushort)(inputReport[34+reportOffset]));
                     cState.TrackPadTouch0.Y = (short)(((ushort)(inputReport[36+reportOffset]) << 4) | ((ushort)(inputReport[35+reportOffset] & 0xf0) >> 4));
 
-                    cState.TrackPadTouch0.RawTrackingNum = inputReport[37+reportOffset];
+                    cState.TrackPadTouch1.RawTrackingNum = inputReport[37+reportOffset];
                     cState.TrackPadTouch1.Id = (byte)(inputReport[37+reportOffset] & 0x7f);
                     cState.TrackPadTouch1.IsActive = (inputReport[37+reportOffset] & 0x80) == 0;
                     cState.TrackPadTouch1.X = (short)(((ushort)(inputReport[39+reportOffset] & 0x0f) << 8) | (ushort)(inputReport[38+reportOffset]));
@@ -708,7 +838,8 @@ namespace DS4Windows.InputDevices
                         // don't seem to contain relevant data. ds4drv does not use them either.
                         int touchOffset = 0;
 
-                        cState.TouchPacketCounter = inputReport[-1 + TOUCHPAD_DATA_OFFSET + reportOffset + touchOffset];
+                        // TouchPacketCounter is at the end of the Touchpad payload with the DualSense
+                        cState.TouchPacketCounter = inputReport[8 + TOUCHPAD_DATA_OFFSET + reportOffset + touchOffset];
                         cState.Touch1 = (inputReport[0 + TOUCHPAD_DATA_OFFSET + reportOffset + touchOffset] >> 7) != 0 ? false : true; // finger 1 detected
                         cState.Touch1Identifier = (byte)(inputReport[0 + TOUCHPAD_DATA_OFFSET + reportOffset + touchOffset] & 0x7f);
                         cState.Touch2 = (inputReport[4 + TOUCHPAD_DATA_OFFSET + reportOffset + touchOffset] >> 7) != 0 ? false : true; // finger 2 detected
@@ -807,16 +938,21 @@ namespace DS4Windows.InputDevices
                         }
                     }
 
-                    Report?.Invoke(this, EventArgs.Empty);
+                    if (fireReport)
+                    {
+                        Report?.Invoke(this, EventArgs.Empty);
+                    }
 
                     PrepareOutReport();
                     if (outputDirty)
                     {
                         WriteReport();
+                        currentHap.dirty = false;
                         previousHapticState = currentHap;
                     }
 
                     outputDirty = false;
+                    currentHap.dirty = false;
                     //forceWrite = false;
 
                     if (!string.IsNullOrEmpty(currerror))
@@ -862,6 +998,11 @@ namespace DS4Windows.InputDevices
             // Disable haptics and trigger motors
             outputReport[1 + reportOffset] = useRumble ? (byte)0x0F : (byte)0x0C;
             outputReport[2 + reportOffset] = 0x15; // Toggle all LED lights. 0x01 | 0x04 | 0x10
+
+            // Set Lightbar to white
+            outputReport[45 + reportOffset] = 0xFF; 
+            outputReport[46 + reportOffset] = 0xFF;
+            outputReport[47 + reportOffset] = 0xFF;
 
             if (conType == ConnectionType.BT)
             {
@@ -925,7 +1066,7 @@ namespace DS4Windows.InputDevices
                 // 0x40 Adjust overall motor/effect power, 0x80 ???
                 outputReport[2] = 0x55; // 0x04 | 0x01 | 0x10 | 0x40
 
-                if (useRumble)
+                if (useRumble || useAccurateRumble)
                 {
                     // Right? High Freq Motor
                     outputReport[3] = currentHap.rumbleState.RumbleMotorStrengthRightLightFast;
@@ -982,14 +1123,16 @@ namespace DS4Windows.InputDevices
                 outputReport[31] = l2EffectData.triggerActuationFrequency; // effect actuation frequency in Hz (requires supplement modes 4 and 20)
 
                 // (lower nibble: main motor; upper nibble trigger effects) 0x00 to 0x07 - reduce overall power of the respective motors/effects by 12.5% per increment (this does not affect the regular trigger motor settings, just the automatically repeating trigger effects)
-                outputReport[37] = hapticsIntensityByte;
+                outputReport[37] = hapticPowerLevel;
                 // Volume of internal speaker (0-7; ties in with index 6. The PS5 default appears to be set a 4)
                 //outputReport[38] = 0x00;
 
-                /* Player LED section */
+                /* Player LED section (and improved rumble flag) */
                 // 0x01 Enabled LED brightness (value in index 43)
                 // 0x02 Uninterruptable blue LED pulse (action in index 42)
-                outputReport[39] = 0x02;
+                // 0x04 Enable improved rumble emulation (Requires 2.24 firmware or newer)
+                outputReport[39] = useAccurateRumble ? (byte)0x06 : (byte)0x02;
+
                 // 0x01 Slowly (2s?) fade to blue (scheduled to when the regular LED settings are active)
                 // 0x02 Slowly (2s?) fade out (scheduled after fade-in completion) with eventual switch back to configured LED color; only a fade-out can cancel the pulse (neither index 2, 0x08, nor turning this off will cancel it!)
                 outputReport[42] = 0x02;
@@ -1004,7 +1147,7 @@ namespace DS4Windows.InputDevices
                 outputReport[46] = currentHap.lightbarState.LightBarColor.green;
                 outputReport[47] = currentHap.lightbarState.LightBarColor.blue;
 
-                if (!previousHapticState.Equals(currentHap))
+                if (currentHap.dirty || !previousHapticState.Equals(currentHap))
                 {
                     change = true;
                 }
@@ -1060,7 +1203,7 @@ namespace DS4Windows.InputDevices
                 // 0x40 Adjust overall motor/effect power, 0x80 ???
                 outputReport[3] = 0x55; // 0x04 | 0x01 | 0x10 | 0x40
 
-                if (useRumble)
+                if (useRumble || useAccurateRumble)
                 {
                     // Right? High Freq Motor
                     outputReport[4] = currentHap.rumbleState.RumbleMotorStrengthRightLightFast;
@@ -1117,14 +1260,16 @@ namespace DS4Windows.InputDevices
                 outputReport[32] = l2EffectData.triggerActuationFrequency; // effect actuation frequency in Hz (requires supplement modes 4 and 20)
 
                 // (lower nibble: main motor; upper nibble trigger effects) 0x00 to 0x07 - reduce overall power of the respective motors/effects by 12.5% per increment (this does not affect the regular trigger motor settings, just the automatically repeating trigger effects)
-                outputReport[38] = hapticsIntensityByte;
+                outputReport[38] = hapticPowerLevel;
                 // Volume of internal speaker (0-7; ties in with index 6. The PS5 default appears to be set a 4)
                 //outputReport[39] = 0x00;
 
-                /* Player LED section */
+                /* Player LED section (and improved rumble  flag) */
                 // 0x01 Enabled LED brightness (value in index 43)
                 // 0x02 Uninterruptable blue LED pulse (action in index 42)
-                outputReport[40] = 0x02;
+                // 0x04 Enable improved rumble emulation (Requires 2.24 firmware or newer)
+                outputReport[40] = useAccurateRumble ? (byte)0x06 : (byte)0x02; 
+
                 // 0x01 Slowly (2s?) fade to blue (scheduled to when the regular LED settings are active)
                 // 0x02 Slowly (2s?) fade out (scheduled after fade-in completion) with eventual switch back to configured LED color; only a fade-out can cancel the pulse (neither index 2, 0x08, nor turning this off will cancel it!)
                 outputReport[43] = 0x02;
@@ -1139,7 +1284,7 @@ namespace DS4Windows.InputDevices
                 outputReport[47] = currentHap.lightbarState.LightBarColor.green;
                 outputReport[48] = currentHap.lightbarState.LightBarColor.blue;
 
-                change = !previousHapticState.Equals(currentHap);
+                change = currentHap.dirty || !previousHapticState.Equals(currentHap);
 
                 // Need to calculate and populate CRC32 data so controller will accept the report
                 uint calcCrc32 = 0;
@@ -1248,13 +1393,13 @@ namespace DS4Windows.InputDevices
                     deviceSlotMask = 0x01 | 0x04 | 0x10;
                     break;
                 case 3:
-                    deviceSlotMask = 0x02 | 0x04 | 0x08;
+                    deviceSlotMask = 0x01 | 0x02 | 0x08 | 0x10;
                     break;
                 case 4:
                     deviceSlotMask = 0x01 | 0x10;
                     break;
                 case 5:
-                    deviceSlotMask = 0x01 | 0x02 | 0x08 | 0x10;
+                    deviceSlotMask = 0x02 | 0x04 | 0x08;
                     break;
                 case 6:
                     deviceSlotMask = 0x01 | 0x02 | 0x04 | 0x08 | 0x10;
@@ -1325,6 +1470,7 @@ namespace DS4Windows.InputDevices
             queueEvent(() =>
             {
                 outputDirty = true;
+                currentHap.dirty = true;
                 PrepareOutReport();
             });
         }
@@ -1377,17 +1523,6 @@ namespace DS4Windows.InputDevices
         {
             if (nativeOptionsStore != null)
             {
-                nativeOptionsStore.EnableRumbleChanged += (sender, e) =>
-                {
-                    UseRumble = nativeOptionsStore.EnableRumble;
-                    queueEvent(() => { outputDirty = true; });
-                };
-                nativeOptionsStore.HapticIntensityChanged += (sender, e) =>
-                {
-                    HapticChoice = nativeOptionsStore.HapticIntensity;
-                    queueEvent(() => { outputDirty = true; });
-                };
-
                 nativeOptionsStore.MuteLedModeChanged += (sender, e) =>
                 {
                     PrepareMuteLEDByte();
@@ -1406,8 +1541,6 @@ namespace DS4Windows.InputDevices
         {
             if (nativeOptionsStore != null)
             {
-                UseRumble = nativeOptionsStore.EnableRumble;
-                HapticChoice = nativeOptionsStore.HapticIntensity;
                 PrepareMuteLEDByte();
                 PreparePlayerLEDBarByte();
             }

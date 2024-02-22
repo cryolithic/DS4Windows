@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -21,7 +39,9 @@ using HttpProgress;
 
 using DS4WinWPF.DS4Forms.ViewModels;
 using DS4Windows;
+using DS4WinWPF.DS4Control;
 using DS4WinWPF.Translations;
+using H.NotifyIcon.Core;
 
 namespace DS4WinWPF.DS4Forms
 {
@@ -33,6 +53,9 @@ namespace DS4WinWPF.DS4Forms
     {
         private const int DEFAULT_PROFILE_EDITOR_WIDTH = 1000;
         private const int DEFAULT_PROFILE_EDITOR_HEIGHT = 650;
+
+        private const int POWER_RESUME = 7;
+        private const int POWER_SUSPEND = 4;
 
         private MainWindowsViewModel mainWinVM;
         private StatusLogMsg lastLogMsg = new StatusLogMsg();
@@ -53,8 +76,11 @@ namespace DS4WinWPF.DS4Forms
         private bool preserveSize = true;
         private Size oldSize;
         private bool contextclose;
+        private bool startMinimized;
 
         public ProfileList ProfileListHolder { get => profileListHolder; }
+
+        public bool IsInitialShow { get; set; }
 
         public MainWindow(ArgumentParser parser)
         {
@@ -81,6 +107,7 @@ namespace DS4WinWPF.DS4Forms
             controllerLV.DataContext = conLvViewModel;
             controllerLV.ItemsSource = conLvViewModel.ControllerCol;
             ChangeControllerPanel();
+
             // Sort device by input slot number
             CollectionView view = (CollectionView)CollectionViewSource.GetDefaultView(controllerLV.ItemsSource);
             view.SortDescriptions.Clear();
@@ -88,12 +115,33 @@ namespace DS4WinWPF.DS4Forms
             view.Refresh();
 
             trayIconVM = new TrayIconViewModel(App.rootHub, profileListHolder);
-            notifyIcon.DataContext = trayIconVM;
 
-            if (Global.StartMinimized || parser.Mini)
+            // Need to define before calling TaskbarIcon.ForceCreate
+            notifyIcon.DataContext = trayIconVM;
+            notifyIcon.CustomName = Global.exelocation;
+
+            // Remove TaskbarIcon from visual tree so Loaded and Unloaded events
+            // are not fired for TaskbarIcon instance. Ignores early Dispose calls
+            // when scaling changes or an RDP session is activated
+            var parent = VisualTreeHelper.GetParent(notifyIcon) as Panel;
+            if (parent != null)
             {
-                WindowState = WindowState.Minimized;
+                parent.Children.Remove(notifyIcon);
+                // Since Loaded event will not get fired from Window, need to
+                // create the tray icon explicitly here
+                try
+                {
+                    // Loaded event handler has enablesEfficiencyMode default to false so
+                    // do the same here
+                    notifyIcon.ForceCreate(enablesEfficiencyMode: false);
+                }
+                catch (Exception)
+                {
+                    // Ignore exception
+                }
             }
+
+            startMinimized = Global.StartMinimized || parser.Mini;
 
             bool isElevated = Global.IsAdministrator();
             if (isElevated)
@@ -101,11 +149,6 @@ namespace DS4WinWPF.DS4Forms
                 uacImg.Visibility = Visibility.Collapsed;
             }
 
-            this.Width = Global.FormWidth;
-            this.Height = Global.FormHeight;
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            Left = Global.FormLocationX;
-            Top = Global.FormLocationY;
             noContLb.Content = string.Format(Strings.NoControllersConnected,
                 ControlService.CURRENT_DS4_CONTROLLER_LIMIT);
 
@@ -119,6 +162,7 @@ namespace DS4WinWPF.DS4Forms
 
             SetupEvents();
 
+            // Don't tie timers to main thread
             Thread timerThread = new Thread(() =>
             {
                 hotkeysTimer = new NonFormTimer();
@@ -132,6 +176,7 @@ namespace DS4WinWPF.DS4Forms
             timerThread.IsBackground = true;
             timerThread.Priority = ThreadPriority.Lowest;
             timerThread.Start();
+            // Wait for thread tasks to finish before continuing
             timerThread.Join();
         }
 
@@ -139,7 +184,7 @@ namespace DS4WinWPF.DS4Forms
         {
             Task tempTask = Task.Run(() =>
             {
-                CheckDrivers();
+                mainWinVM.CheckDrivers();
                 if (!parser.Stop)
                 {
                     Dispatcher.BeginInvoke((Action)(() =>
@@ -160,67 +205,27 @@ namespace DS4WinWPF.DS4Forms
                 int checkwhen = Global.CheckWhen;
                 if (checkwhen > 0 && DateTime.Now >= Global.LastChecked + TimeSpan.FromHours(checkwhen))
                 {
-                    DownloadUpstreamVersionInfo();
+                    mainWinVM.DownloadUpstreamVersionInfo();
                     Check_Version();
 
                     Global.LastChecked = DateTime.Now;
                 }
+
+                // Check if main window closing was requested from app update.
+                // Quit task early
+                //if (contextclose)
+                //{
+                //    return;
+                //}
             });
             Util.LogAssistBackgroundTask(tempTask);
-        }
-
-        private void DownloadUpstreamVersionInfo()
-        {
-            // Sorry other devs, gonna have to find your own server
-            Uri url = new Uri("https://raw.githubusercontent.com/Ryochan7/DS4Windows/jay/DS4Windows/newest.txt");
-            string filename = Global.appdatapath + "\\version.txt";
-            bool success = false;
-            using (var downloadStream = new FileStream(filename, FileMode.Create))
-            {
-                Task<System.Net.Http.HttpResponseMessage> temp = App.requestClient.GetAsync(url.ToString(), downloadStream);
-                try
-                {
-                    temp.Wait();
-                    if (temp.Result.IsSuccessStatusCode) success = true;
-                }
-                catch (AggregateException) { }
-            }
-
-            if (!success && File.Exists(filename))
-            {
-                File.Delete(filename);
-            }
-        }
-
-        private string DownloadUpstreamUpdaterVersion()
-        {
-            string result = string.Empty;
-            // Sorry other devs, gonna have to find your own server
-            Uri url = new Uri("https://raw.githubusercontent.com/Ryochan7/DS4Updater/master/Updater2/newest.txt");
-            string filename = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "DS4Updater_version.txt");
-            bool readFile = false;
-            using (var downloadStream = new FileStream(filename, FileMode.Create))
-            {
-                Task<System.Net.Http.HttpResponseMessage> temp = App.requestClient.GetAsync(url.ToString(), downloadStream);
-                temp.Wait();
-
-                if (temp.Result.IsSuccessStatusCode) readFile = true;
-            }
-
-            if (readFile)
-            {
-                result = File.ReadAllText(filename).Trim();
-                File.Delete(filename);
-            }
-
-            return result;
         }
 
         private void Check_Version(bool showstatus = false)
         {
             string version = Global.exeversion;
             string newversion = string.Empty;
-            string versionFilePath = Global.appdatapath + "\\version.txt";
+            string versionFilePath = Path.Combine(Global.appdatapath, "version.txt");
             ulong lastVersionNum = Global.LastVersionCheckedNum;
             //ulong lastVersion = Global.CompileVersionNumberFromString("2.1.1");
 
@@ -248,39 +253,19 @@ namespace DS4WinWPF.DS4Forms
                 if (result == MessageBoxResult.Yes)
                 {
                     bool launch = true;
-                    launch = RunUpdaterCheck(launch);
+                    launch = mainWinVM.RunUpdaterCheck(launch, out string newUpdaterVersion);
 
                     if (launch)
                     {
-                        using (Process p = new Process())
-                        {
-                            p.StartInfo.FileName = System.IO.Path.Combine(Global.exedirpath, "DS4Updater.exe");
-                            bool isAdmin = Global.IsAdministrator();
-                            List<string> argList = new List<string>();
-                            argList.Add("-autolaunch");
-                            if (!isAdmin)
-                            {
-                                argList.Add("-user");
-                            }
-
-                            // Specify current exe to have DS4Updater launch
-                            argList.Add("--launchExe");
-                            argList.Add(Global.exeFileName);
-
-                            p.StartInfo.Arguments = string.Join(" ", argList);
-                            if (Global.AdminNeeded())
-                                p.StartInfo.Verb = "runas";
-
-                            try { launch = p.Start(); }
-                            catch (InvalidOperationException) { }
-                        }
+                        launch = mainWinVM.LauchDS4Updater();
                     }
 
                     if (launch)
                     {
+                        // Set that the window is getting ready to close for other components
+                        contextclose = true;
                         Dispatcher.BeginInvoke((Action)(() =>
                         {
-                            contextclose = true;
                             Close();
                         }));
                     }
@@ -289,64 +274,29 @@ namespace DS4WinWPF.DS4Forms
                         Dispatcher.Invoke(() =>
                         {
                             MessageBox.Show(Properties.Resources.PleaseDownloadUpdater);
-                            Util.StartProcessHelper($"https://github.com/Ryochan7/DS4Updater/releases/tag/v{version}/{mainWinVM.updaterExe}");
+                            if (!string.IsNullOrEmpty(newUpdaterVersion))
+                            {
+                                Util.StartProcessHelper($"https://github.com/Ryochan7/DS4Updater/releases/tag/v{newUpdaterVersion}/{mainWinVM.updaterExe}");
+                            }
                         });
-                        //Process.Start($"https://github.com/Ryochan7/DS4Updater/releases/download/v{version}/{mainWinVM.updaterExe}");
                     }
                 }
                 else
                 {
                     if (versionFileExists)
-                        File.Delete(Global.appdatapath + "\\version.txt");
+                        File.Delete(versionFilePath);
                 }
             }
             else
             {
                 if (versionFileExists)
-                    File.Delete(Global.appdatapath + "\\version.txt");
+                    File.Delete(versionFilePath);
 
                 if (showstatus)
                 {
                     Dispatcher.Invoke(() => MessageBox.Show(Properties.Resources.UpToDate, "DS4Windows Updater"));
                 }
             }
-        }
-
-        private bool RunUpdaterCheck(bool launch)
-        {
-            string destPath = Global.exedirpath + "\\DS4Updater.exe";
-            bool updaterExists = File.Exists(destPath);
-            string version = DownloadUpstreamUpdaterVersion();
-            if (!updaterExists ||
-                (!string.IsNullOrEmpty(version) && FileVersionInfo.GetVersionInfo(destPath).FileVersion.CompareTo(version) != 0))
-            {
-                launch = false;
-                Uri url2 = new Uri($"https://github.com/Ryochan7/DS4Updater/releases/download/v{version}/{mainWinVM.updaterExe}");
-                string filename = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "DS4Updater.exe");
-                using (var downloadStream = new FileStream(filename, FileMode.Create))
-                {
-                    Task<System.Net.Http.HttpResponseMessage> temp =
-                        App.requestClient.GetAsync(url2.ToString(), downloadStream);
-                    temp.Wait();
-                    if (temp.Result.IsSuccessStatusCode) launch = true;
-                }
-
-                if (launch)
-                {
-                    if (Global.AdminNeeded())
-                    {
-                        int copyStatus = Util.ElevatedCopyUpdater(filename);
-                        if (copyStatus != 0) launch = false;
-                    }
-                    else
-                    {
-                        if (updaterExists) File.Delete(destPath);
-                        File.Move(filename, destPath);
-                    }
-                }
-            }
-
-            return launch;
         }
 
         private void TrayIconVM_RequestMinimize(object sender, EventArgs e)
@@ -373,9 +323,19 @@ namespace DS4WinWPF.DS4Forms
                 if (!IsActive && (Global.Notifications == 2 ||
                     (Global.Notifications == 1 && e.Warning)))
                 {
-                    notifyIcon.ShowBalloonTip(TrayIconViewModel.ballonTitle,
-                    e.Data, !e.Warning ? Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info :
-                    Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Warning);
+                    if (notifyIcon.IsCreated)
+                    {
+                        try
+                        {
+                            notifyIcon.ShowNotification(TrayIconViewModel.ballonTitle,
+                            e.Data, !e.Warning ? H.NotifyIcon.Core.NotificationIcon.Info :
+                            H.NotifyIcon.Core.NotificationIcon.Warning);
+                        }
+                        catch (System.InvalidOperationException)
+                        {
+                            // Ignore
+                        }
+                    }
                 }
             }));
         }
@@ -428,6 +388,7 @@ namespace DS4WinWPF.DS4Forms
                     managementEvWatcher.Start();
                 }
                 catch (ManagementException) { wmiConnected = false; }
+                catch (COMException) { wmiConnected = false; }
             }
 
             if (!wmiConnected)
@@ -525,37 +486,55 @@ Suspend support not enabled.", true);
             switch (evType)
             {
                 // Wakeup from Suspend
-                case 7:
-                    DS4LightBar.shuttingdown = false;
-                    App.rootHub.suspending = false;
-
-                    if (wasrunning)
+                case POWER_RESUME:
                     {
-                        wasrunning = false;
-                        Thread.Sleep(16000);
-                        Dispatcher.BeginInvoke((Action)(() =>
-                        {
-                            StartStopBtn.IsEnabled = false;
-                        }));
+                        DS4LightBar.shuttingdown = false;
+                        App.rootHub.suspending = false;
 
-                        App.rootHub.Start();
+                        if (wasrunning)
+                        {
+                            wasrunning = false;
+                            Dispatcher.Invoke(() =>
+                            {
+                                StartStopBtn.IsEnabled = false;
+                            });
+
+                            Program.rootHub.LogDebug(DS4WinWPF.Translations.Strings.WakeupFromSuspend);
+                            //Program.rootHub.LogDebug($"{Thread.CurrentThread.ManagedThreadId}");
+
+                            //Thread.Sleep(60000);
+                            //App.rootHub.Start();
+
+                            //Task startupTask = Task.Run(() =>
+                            Task startupTask = Task.Delay(5000).ContinueWith(t =>
+                            {
+                                App.rootHub.Start();
+                            });
+
+                            // Log exceptions that might occur
+                            Util.LogAssistBackgroundTask(startupTask);
+                        }
                     }
 
                     break;
                 // Entering Suspend
-                case 4:
-                    DS4LightBar.shuttingdown = true;
-                    Program.rootHub.suspending = true;
-
-                    if (App.rootHub.running)
+                case POWER_SUSPEND:
                     {
-                        Dispatcher.BeginInvoke((Action)(() =>
-                        {
-                            StartStopBtn.IsEnabled = false;
-                        }));
+                        DS4LightBar.shuttingdown = true;
+                        Program.rootHub.suspending = true;
 
-                        App.rootHub.Stop(immediateUnplug: true);
-                        wasrunning = true;
+                        if (App.rootHub.running)
+                        {
+                            //Dispatcher.Invoke(() =>
+                            //{
+                            //    StartStopBtn.IsEnabled = false;
+                            //});
+
+                            App.rootHub.Stop(immediateUnplug: true);
+                            wasrunning = true;
+
+                            Thread.Sleep(1000);
+                        }
                     }
 
                     break;
@@ -638,8 +617,8 @@ Suspend support not enabled.", true);
         {
             if (!IsActive && (Global.Notifications == 2))
             {
-                notifyIcon.ShowBalloonTip(TrayIconViewModel.ballonTitle,
-                message, Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
+                notifyIcon.ShowNotification(TrayIconViewModel.ballonTitle,
+                    message, H.NotifyIcon.Core.NotificationIcon.Info);
             }
         }
 
@@ -994,12 +973,25 @@ Suspend support not enabled.", true);
             autoProfilesTimer.Stop();
             //autoProfileHolder.Save();
             Util.UnregisterNotify(regHandle);
+
+            // Attempt to dispose of notify icon early
+            if (notifyIcon != null)
+            {
+                notifyIcon.Dispose();
+                notifyIcon = null;
+            }
+
             Application.Current.Shutdown();
         }
 
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+
+            if (!Global.firstRun)
+            {
+                WindowPlacementHelper.ApplyPlacement(this, startMinimized);
+            }
 
             HwndSource source = PresentationSource.FromVisual(this) as HwndSource;
             HookWindowMessages(source);
@@ -1153,7 +1145,17 @@ Suspend support not enabled.", true);
                                         }
                                         else
                                         {
-                                            Global.LoadTempProfile(tdevice, strData[2], true, Program.rootHub);
+                                            Task.Run(() =>
+                                            {
+                                                DS4Device device = conLvViewModel.ControllerCol[tdevice].Device;
+                                                if (device != null)
+                                                {
+                                                    device.HaltReportingRunAction(() =>
+                                                    {
+                                                        Global.LoadTempProfile(tdevice, strData[2], true, Program.rootHub);
+                                                    });
+                                                }
+                                            }).Wait();
                                         }
 
                                         DS4Device device = conLvViewModel.ControllerCol[tdevice].Device;
@@ -1265,9 +1267,11 @@ Suspend support not enabled.", true);
             inHotPlug = true;
 
             bool loopHotplug = false;
+
             lock (hotplugCounterLock)
             {
                 loopHotplug = hotplugCounter > 0;
+                hotplugCounter = 0;
             }
 
             Program.rootHub.UpdateHidHiddenAttributes();
@@ -1275,10 +1279,11 @@ Suspend support not enabled.", true);
             {
                 Thread.Sleep(HOTPLUG_CHECK_DELAY);
                 Program.rootHub.HotPlug();
+
                 lock (hotplugCounterLock)
                 {
-                    hotplugCounter--;
                     loopHotplug = hotplugCounter > 0;
+                    hotplugCounter = 0;
                 }
             }
 
@@ -1303,7 +1308,7 @@ Suspend support not enabled.", true);
             controllerLV.SelectedIndex = idx;
             CompositeDeviceModel item = conLvViewModel.CurrentItem;
 
-            if (item != null)
+            if (item != null && item.SelectedIndex != -1)
             {
                 ProfileEntity entity = profileListHolder.ProfileListCol[item.SelectedIndex];
                 ShowProfileEditor(idx, entity);
@@ -1340,13 +1345,26 @@ Suspend support not enabled.", true);
             hideDS4ContCk.IsEnabled = true;
             StartStopBtn.IsEnabled = true;
         }
+
+        private void UseOscServerCk_Click(object sender, RoutedEventArgs e)
+        {
+            bool status = useOscServerCk.IsChecked == true;
+            App.rootHub.ChangeOSCListenerStatus(status);
+        }
+
+        private void UseOscSenderCk_Click(object sender, RoutedEventArgs e)
+        {
+            bool status = useOscSenderCk.IsChecked == true;
+            App.rootHub.ChangeOSCSenderStatus(status);
+        }
+
         private async void UseUdpServerCk_Click(object sender, RoutedEventArgs e)
         {
             bool status = useUdpServerCk.IsChecked == true;
             if (!status)
             {
                 App.rootHub.ChangeMotionEventStatus(status);
-                await Task.Delay(100).ContinueWith((t) =>
+                await Task.Delay(200).ContinueWith((t) =>
                 {
                     App.rootHub.ChangeUDPStatus(status);
                 });
@@ -1354,7 +1372,7 @@ Suspend support not enabled.", true);
             else
             {
                 Program.rootHub.ChangeUDPStatus(status);
-                await Task.Delay(100).ContinueWith((t) =>
+                await Task.Delay(200).ContinueWith((t) =>
                 {
                     App.rootHub.ChangeMotionEventStatus(status);
                 });
@@ -1401,7 +1419,6 @@ Suspend support not enabled.", true);
                     temp.WaitForExit();
                     Global.RefreshHidHideInfo();
                     Global.RefreshFakerInputInfo();
-                    Program.rootHub.RefreshOutputKBMHandler();
 
                     settingsWrapVM.DriverCheckRefresh();
                 }
@@ -1413,29 +1430,9 @@ Suspend support not enabled.", true);
         {
             Task.Run(() =>
             {
-                DownloadUpstreamVersionInfo();
+                mainWinVM.DownloadUpstreamVersionInfo();
                 Check_Version(true);
             });
-        }
-
-        private void CheckDrivers()
-        {
-            bool deriverinstalled = Global.IsViGEmBusInstalled();
-            if (!deriverinstalled || !Global.IsRunningSupportedViGEmBus())
-            {
-                ProcessStartInfo startInfo = new ProcessStartInfo();
-                startInfo.FileName = $"{Global.exelocation}";
-                startInfo.Arguments = "-driverinstall";
-                startInfo.Verb = "runas";
-                startInfo.UseShellExecute = true;
-                try
-                {
-                    using (Process temp = Process.Start(startInfo))
-                    {
-                    }
-                }
-                catch { }
-            }
         }
 
         private void ImportProfBtn_Click(object sender, RoutedEventArgs e)
@@ -1558,21 +1555,19 @@ Suspend support not enabled.", true);
 
         private void MainDS4Window_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (WindowState != WindowState.Minimized && preserveSize)
+            if (WindowState != WindowState.Minimized && preserveSize && !IsInitialShow)
             {
-                Global.FormWidth = Convert.ToInt32(Width);
-                Global.FormHeight = Convert.ToInt32(Height);
+                var result = WindowPlacementHelper.GetPlacement(this);
+                Global.FormWidth = result.Right - result.Left;
+                Global.FormHeight = result.Bottom - result.Top;
             }
         }
 
         private void MainDS4Window_LocationChanged(object sender, EventArgs e)
         {
-            int left = Convert.ToInt32(Left), top = Convert.ToInt32(Top);
-            if (left >= 0 && top >= 0)
-            {
-                Global.FormLocationX = left;
-                Global.FormLocationY = top;
-            }
+            var result = WindowPlacementHelper.GetPlacement(this);
+            Global.FormLocationX = result.Left;
+            Global.FormLocationY = result.Top;
         }
 
         private void NotifyIcon_TrayMiddleMouseDown(object sender, RoutedEventArgs e)
@@ -1689,11 +1684,8 @@ Suspend support not enabled.", true);
 
         private void HidHideBtn_Click(object sender, RoutedEventArgs e)
         {
-            string driveLetter = System.IO.Path.GetPathRoot(Global.exedirpath);
-            string path = System.IO.Path.Combine(driveLetter, "Program Files",
-                "Nefarius Software Solutions e.U", "HidHideClient", "HidHideClient.exe");
-
-            if (File.Exists(path))
+            string path = Util.GetHidHideClientPath();
+            if (!string.IsNullOrEmpty(path))
             {
                 try
                 {
@@ -1770,22 +1762,22 @@ Suspend support not enabled.", true);
 
     public class ImageLocationPaths
     {
-        public string NewProfile { get => $"/DS4Windows;component/Resources/{App.Current.FindResource("NewProfileImg")}"; }
+        public string NewProfile { get => $"{Global.RESOURCES_PREFIX}/{App.Current.FindResource("NewProfileImg")}"; }
         public event EventHandler NewProfileChanged;
 
-        public string EditProfile { get => $"/DS4Windows;component/Resources/{App.Current.FindResource("EditImg")}"; }
+        public string EditProfile { get => $"{Global.RESOURCES_PREFIX}/{App.Current.FindResource("EditImg")}"; }
         public event EventHandler EditProfileChanged;
 
-        public string DeleteProfile { get => $"/DS4Windows;component/Resources/{App.Current.FindResource("DeleteImg")}"; }
+        public string DeleteProfile { get => $"{Global.RESOURCES_PREFIX}/{App.Current.FindResource("DeleteImg")}"; }
         public event EventHandler DeleteProfileChanged;
 
-        public string DuplicateProfile { get => $"/DS4Windows;component/Resources/{App.Current.FindResource("CopyImg")}"; }
+        public string DuplicateProfile { get => $"{Global.RESOURCES_PREFIX}/{App.Current.FindResource("CopyImg")}"; }
         public event EventHandler DuplicateProfileChanged;
 
-        public string ExportProfile { get => $"/DS4Windows;component/Resources/{App.Current.FindResource("ExportImg")}"; }
+        public string ExportProfile { get => $"{Global.RESOURCES_PREFIX}/{App.Current.FindResource("ExportImg")}"; }
         public event EventHandler ExportProfileChanged;
 
-        public string ImportProfile { get => $"/DS4Windows;component/Resources/{App.Current.FindResource("ImportImg")}"; }
+        public string ImportProfile { get => $"{Global.RESOURCES_PREFIX}/{App.Current.FindResource("ImportImg")}"; }
         public event EventHandler ImportProfileChanged;
 
         public ImageLocationPaths()

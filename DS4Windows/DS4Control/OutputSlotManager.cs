@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -58,7 +76,10 @@ namespace DS4Windows
             int slotNum, OutSlotDevice outSlotDev);
         public event SlotUnassignedDelegate SlotUnassigned;
 
-        public event EventHandler ViGEmFailure;
+        public event EventHandler<int> ViGEmFailure;
+
+        // First ViGEmBus version that has usable XInput slot grabbing
+        private static Version xinputSlotMinVersion = new Version("1.17.333.0");
 
         public OutputSlotManager()
         {
@@ -92,10 +113,19 @@ namespace DS4Windows
         public OutputDevice AllocateController(OutContType contType, ViGEmClient client)
         {
             OutputDevice outputDevice = null;
-            switch(contType)
+            switch (contType)
             {
                 case OutContType.X360:
-                    outputDevice = new Xbox360OutDevice(client);
+                    if (xinputSlotMinVersion.CompareTo(Global.vigemBusVersionInfo) <= 0)
+                    {
+                        outputDevice = new Xbox360OutDevice(client,
+                            Xbox360OutDevice.X360Features.XInputSlotNum);
+                    }
+                    else
+                    {
+                        outputDevice = new Xbox360OutDevice(client);
+                    }
+
                     break;
                 case OutContType.DS4:
                     outputDevice = DS4OutDeviceFactory.CreateDS4Device(client, Global.vigemBusVersionInfo);
@@ -123,10 +153,12 @@ namespace DS4Windows
             return result;
         }
 
-        public void DeferredPlugin(OutputDevice outputDevice, int inIdx, OutputDevice[] outdevs, OutContType contType)
+        public void DeferredPlugin(OutputDevice outputDevice, int inIdx, string inDisplayString,
+            OutputDevice[] outdevs, OutContType contType)
         {
-            queueLocker.EnterWriteLock();
-            queuedTasks++;
+            // releases ReaderWriterLockSlim when locker goes out of scope
+            using WriteLocker locker = new WriteLocker(queueLocker);
+            //queuedTasks++;
             //Action tempAction = new Action(() =>
             {
                 int slot = FindEmptySlot();
@@ -136,17 +168,28 @@ namespace DS4Windows
                     {
                         outputDevice.Connect();
                     }
-                    catch (Win32Exception)
+                    catch (Win32Exception e)
                     {
                         // Leave task immediately if connect call failed
-                        ViGEmFailure?.Invoke(this, EventArgs.Empty);
+                        //queuedTasks--;
+                        ViGEmFailure?.Invoke(this, e.ErrorCode);
                         return;
+                    }
+
+                    if (contType == OutContType.X360)
+                    {
+                        var tempXbox = outputDevice as Xbox360OutDevice;
+                        AppLogger.LogToGui($"Plugging in virtual X360 controller (XInput slot #{(tempXbox.XinputSlotNum < 0 ? "?" : tempXbox.XinputSlotNum + 1 )}) in output slot #{slot + 1}", false);
+                    }
+                    else
+                    {
+                        AppLogger.LogToGui($"Plugging in virtual {contType} Controller in output slot #{slot + 1}",false);
                     }
 
                     outputDevices[slot] = outputDevice;
                     deviceDict.Add(slot, outputDevice);
                     revDeviceDict.Add(outputDevice, slot);
-                    outputSlots[slot].AttachedDevice(outputDevice, contType);
+                    outputSlots[slot].AttachedDevice(outputDevice, contType, inIdx, inDisplayString);
                     if (inIdx != -1)
                     {
                         outdevs[inIdx] = outputDevice;
@@ -156,8 +199,7 @@ namespace DS4Windows
                 }
             };
 
-            queuedTasks--;
-            queueLocker.ExitWriteLock();
+            //queuedTasks--;
         }
 
         public void DeferredRemoval(OutputDevice outputDevice, int inIdx,
@@ -165,8 +207,9 @@ namespace DS4Windows
         {
             _ = immediate;
 
-            queueLocker.EnterWriteLock();
-            queuedTasks++;
+            // releases ReaderWriterLockSlim when locker goes out of scope
+            using WriteLocker locker = new WriteLocker(queueLocker);
+            //queuedTasks++;
 
             {
                 if (revDeviceDict.TryGetValue(outputDevice, out int slot))
@@ -175,7 +218,10 @@ namespace DS4Windows
                     outputDevices[slot] = null;
                     deviceDict.Remove(slot);
                     revDeviceDict.Remove(outputDevice);
+
+                    outputDevice.RemoveFeedbacks();
                     outputDevice.Disconnect();
+
                     if (inIdx != -1)
                     {
                         outdevs[inIdx] = null;
@@ -183,6 +229,7 @@ namespace DS4Windows
 
                     outputSlots[slot].DetachDevice();
                     SlotUnassigned?.Invoke(this, slot, outputSlots[slot]);
+                    AppLogger.LogToGui($"Unplugging virtual {outputDevice.GetDeviceType()} Controller from output slot #{slot + 1}",false);
 
                     //if (!immediate)
                     //{
@@ -191,8 +238,7 @@ namespace DS4Windows
                 }
             };
 
-            queuedTasks--;
-            queueLocker.ExitWriteLock();
+            //queuedTasks--;
         }
 
         public OutSlotDevice FindOpenSlot()
@@ -273,8 +319,9 @@ namespace DS4Windows
         {
             _ = immediate;
 
-            queueLocker.EnterWriteLock();
-            queuedTasks++;
+            // releases ReaderWriterLockSlim when locker goes out of scope
+            using WriteLocker locker = new WriteLocker(queueLocker);
+            //queuedTasks++;
             {
                 int slotIdx = 0;
                 foreach (OutSlotDevice device in outputSlots)
@@ -296,8 +343,7 @@ namespace DS4Windows
                 }
             };
 
-            queuedTasks--;
-            queueLocker.ExitWriteLock();
+            //queuedTasks--;
         }
     }
 }

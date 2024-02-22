@@ -1,4 +1,23 @@
-﻿using DS4Windows;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using DS4Windows;
+using DS4WinWPF.DS4Forms.ViewModels.Util;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -53,8 +72,8 @@ namespace DS4WinWPF.DS4Forms.ViewModels
 
         public bool RevertDefaultProfileOnUnknown
         {
-            get => DS4Windows.Global.AutoProfileRevertDefaultProfile;
-            set => DS4Windows.Global.AutoProfileRevertDefaultProfile = value;
+            get => Global.AutoProfileRevertDefaultProfile;
+            set => Global.AutoProfileRevertDefaultProfile = value;
         }
 
         public bool UsingExpandedControllers
@@ -62,18 +81,21 @@ namespace DS4WinWPF.DS4Forms.ViewModels
             get => ControlService.USING_MAX_CONTROLLERS;
         }
 
-        public Visibility ExpandedControllersVisible
-        {
-            get
+        private List<EnumChoiceSelection<AutoProfileDisplayProfileSwitchChoices>> displayProfileSwitchList =
+            new List<EnumChoiceSelection<AutoProfileDisplayProfileSwitchChoices>>()
             {
-                Visibility temp = Visibility.Visible;
-                if (!ControlService.USING_MAX_CONTROLLERS)
-                {
-                    temp = Visibility.Collapsed;
-                }
+                new EnumChoiceSelection<AutoProfileDisplayProfileSwitchChoices>(Translations.Strings.None, AutoProfileDisplayProfileSwitchChoices.None),
+                new EnumChoiceSelection<AutoProfileDisplayProfileSwitchChoices>(Translations.Strings.Log, AutoProfileDisplayProfileSwitchChoices.Log),
+                new EnumChoiceSelection<AutoProfileDisplayProfileSwitchChoices>(Translations.Strings.Notification, AutoProfileDisplayProfileSwitchChoices.Notification),
+                new EnumChoiceSelection<AutoProfileDisplayProfileSwitchChoices>(Translations.Strings.AutoProfiles_LogAndNotification, AutoProfileDisplayProfileSwitchChoices.LogAndNotification),
+            };
 
-                return temp;
-            }
+        public List<EnumChoiceSelection<AutoProfileDisplayProfileSwitchChoices>> DisplayProfileSwitchList => displayProfileSwitchList;
+
+        public AutoProfileDisplayProfileSwitchChoices ProfileSwitchChoice
+        {
+            get => Global.autoProfileSwitchNotifyChoice;
+            set => Global.autoProfileSwitchNotifyChoice = value;
         }
 
         public AutoProfilesViewModel(AutoProfileHolder autoProfileHolder, ProfileList profileList)
@@ -406,6 +428,14 @@ namespace DS4WinWPF.DS4Forms.ViewModels
 
             return itemMoved;
         }
+        
+        public void AddExeToHIDHideWhenSaving(ProgramItem autoProf, bool addExe)
+        {
+            if (autoProf.Path.Substring((autoProf.Path.Length) - 4, 4) == ".exe") //Filter out autoprofiles that do not lead to EXEs.
+            {
+                App.rootHub.CheckHidHidePresence(autoProf.Path, autoProf.Filename, addExe);
+            }
+        }
     }
 
     public class ProgramItem
@@ -462,8 +492,8 @@ namespace DS4WinWPF.DS4Forms.ViewModels
             }
         }
         public event EventHandler MatchedAutoProfileChanged;
-        public delegate void AutoProfileHandler(ProgramItem sender, bool added);
-        public event AutoProfileHandler AutoProfileAction;
+        //public delegate void AutoProfileHandler(ProgramItem sender, bool added);
+        //public event AutoProfileHandler AutoProfileAction;
         public string Filename { get => filename;  }
         public ImageSource Exeicon { get => exeicon; }
 
@@ -582,6 +612,20 @@ namespace DS4WinWPF.DS4Forms.ViewModels
             {
                 if (selectedIndexCon8 == value) return;
                 selectedIndexCon8 = value;
+            }
+        }
+
+        public Visibility ExpandedControllersVisible
+        {
+            get
+            {
+                Visibility temp = Visibility.Visible;
+                if (!ControlService.USING_MAX_CONTROLLERS)
+                {
+                    temp = Visibility.Collapsed;
+                }
+
+                return temp;
             }
         }
 

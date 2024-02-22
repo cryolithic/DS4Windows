@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
@@ -19,6 +37,7 @@ using NLog;
 using System.Windows.Media;
 using System.Net;
 using Microsoft.Win32.SafeHandles;
+using DS4Windows.DS4Control;
 
 namespace DS4WinWPF
 {
@@ -36,9 +55,6 @@ namespace DS4WinWPF
 
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = false)]
         private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, ref COPYDATASTRUCT lParam);
-
-        [DllImport("kernel32", EntryPoint = "OpenEventW", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern SafeWaitHandle OpenEvent(uint desiredAccess, bool inheritHandle, string name);
 
         [StructLayout(LayoutKind.Sequential)]
         public struct COPYDATASTRUCT
@@ -62,30 +78,17 @@ namespace DS4WinWPF
         private static LoggerHolder logHolder;
 
         private MemoryMappedFile ipcClassNameMMF = null; // MemoryMappedFile for inter-process communication used to hold className of DS4Form window
-        private MemoryMappedViewAccessor ipcClassNameMMA = null;
-
         private MemoryMappedFile ipcResultDataMMF = null; // MemoryMappedFile for inter-process communication used to exchange string result data between cmdline client process and the background running DS4Windows app
-        private MemoryMappedViewAccessor ipcResultDataMMA = null;
 
         private static Dictionary<DS4Windows.AppThemeChoice, string> themeLocs = new
             Dictionary<DS4Windows.AppThemeChoice, string>()
         {
             [DS4Windows.AppThemeChoice.Default] = "DS4Forms/Themes/DefaultTheme.xaml",
+            [DS4Windows.AppThemeChoice.Light] = "DS4Forms/Themes/DefaultTheme.xaml",
             [DS4Windows.AppThemeChoice.Dark] = "DS4Forms/Themes/DarkTheme.xaml",
         };
 
         public event EventHandler ThemeChanged;
-
-        private static EventWaitHandle CreateAndReplaceHandle(SafeWaitHandle replacementHandle)
-        {
-            EventWaitHandle eventWaitHandle = new EventWaitHandle(default, default);
-
-            SafeWaitHandle old = eventWaitHandle.SafeWaitHandle;
-            eventWaitHandle.SafeWaitHandle = replacementHandle;
-            old.Dispose();
-
-            return eventWaitHandle;
-        }
 
         private void Application_Startup(object sender, StartupEventArgs e)
         {
@@ -118,22 +121,29 @@ namespace DS4WinWPF
             DS4Windows.Util.NtSetInformationProcess(Process.GetCurrentProcess().Handle,
                 DS4Windows.Util.PROCESS_INFORMATION_CLASS.ProcessPagePriority, ref pagePrio, 4);
 
+            // another instance is already running if TryOpenExisting returns true.
             try
             {
-                // https://github.com/dotnet/runtime/issues/2117
-                // another instance is already running if OpenExisting succeeds.
-                //threadComEvent = EventWaitHandle.OpenExisting(SingleAppComEventName,
-                //    System.Security.AccessControl.EventWaitHandleRights.Synchronize |
-                //    System.Security.AccessControl.EventWaitHandleRights.Modify);
-                // Use this for now
-                threadComEvent = CreateAndReplaceHandle(OpenEvent((uint)(System.Security.AccessControl.EventWaitHandleRights.Synchronize | System.Security.AccessControl.EventWaitHandleRights.Modify), false, SingleAppComEventName));
-                threadComEvent.Set();  // signal the other instance.
-                threadComEvent.Close();
-                Current.Shutdown();    // Quit temp instance
-                runShutdown = false;
-                return;
+                if (EventWaitHandleAcl.TryOpenExisting(SingleAppComEventName,
+                System.Security.AccessControl.EventWaitHandleRights.Synchronize |
+                System.Security.AccessControl.EventWaitHandleRights.Modify,
+                out EventWaitHandle tempComEvent))
+                {
+                    tempComEvent.Set();  // signal the other instance.
+                    tempComEvent.Close();
+
+                    runShutdown = false;
+                    Current.Shutdown();    // Quit temp instance
+                    return;
+                }
             }
-            catch { /* don't care about errors */ }
+            catch (System.UnauthorizedAccessException)
+            {
+                // Ignore exception
+            }
+
+            // Allow sleep time durations less than 16 ms
+            DS4Windows.Util.timeBeginPeriod(1);
 
             // Retrieve info about installed ViGEmBus device if found
             DS4Windows.Global.RefreshViGEmBusInfo();
@@ -147,6 +157,10 @@ namespace DS4WinWPF
 
             DS4Windows.Global.FindConfigLocation();
             bool firstRun = DS4Windows.Global.firstRun;
+
+            // Could not find unique profile location; does not exist or multiple places.
+            // Advise user to specify where DS4Windows should save its configuation files
+            // and profiles
             if (firstRun)
             {
                 DS4Forms.SaveWhere savewh =
@@ -154,11 +168,13 @@ namespace DS4WinWPF
                 savewh.ShowDialog();
             }
 
+            // Exit if base configuration could not be generated
             if (firstRun && !CreateConfDirSkeleton())
             {
                 MessageBox.Show($"Cannot create config folder structure in {DS4Windows.Global.appdatapath}. Exiting",
                     "DS4Windows", MessageBoxButton.OK, MessageBoxImage.Error);
                 Current.Shutdown(1);
+                return;
             }
 
             logHolder = new LoggerHolder(rootHub);
@@ -179,6 +195,17 @@ namespace DS4WinWPF
             if (!firstRun && !readAppConfig)
             {
                 logger.Info($@"Profiles.xml not read at location ${DS4Windows.Global.appdatapath}\Profiles.xml. Using default app settings");
+            }
+
+            // Ask user which devices the mapper should attempt to open when detected.
+            // Currently only support DS4 by default to avoid extra complications from
+            // Steam Input
+            if (firstRun)
+            {
+                DS4Forms.FirstLaunchUtilWindow firstLaunchUtilWin =
+                    new DS4Forms.FirstLaunchUtilWindow(DS4Windows.Global.DeviceOptions);
+                firstLaunchUtilWin.ShowDialog();
+                DS4Windows.Global.Save();
             }
 
             if (firstRun)
@@ -202,22 +229,26 @@ namespace DS4WinWPF
                 DS4Windows.Global.CreateStdActions();
             }
 
+            // Have app use selected culture
             SetUICulture(DS4Windows.Global.UseLang);
             DS4Windows.AppThemeChoice themeChoice = DS4Windows.Global.UseCurrentTheme;
-            if (themeChoice != DS4Windows.AppThemeChoice.Default)
-            {
-                ChangeTheme(DS4Windows.Global.UseCurrentTheme, false);
-            }
+            ChangeTheme(DS4Windows.Global.UseCurrentTheme, false);
 
             DS4Windows.Global.LoadLinkedProfiles();
             DS4Forms.MainWindow window = new DS4Forms.MainWindow(parser);
             MainWindow = window;
+            window.IsInitialShow = true;
             window.Show();
+            window.IsInitialShow = false;
+
+            // Set up hooks for IPC command calls
             HwndSource source = PresentationSource.FromVisual(window) as HwndSource;
             CreateIPCClassNameMMF(source.Handle);
 
             window.CheckMinStatus();
-            rootHub.LogDebug($"Running as {(DS4Windows.Global.IsAdministrator() ? "Admin" : "User")}");
+
+            bool runningAsAdmin = DS4Windows.Global.IsAdministrator();
+            rootHub.LogDebug($"Running as {(runningAsAdmin ? "Admin" : "User")}");
 
             if (DS4Windows.Global.hidHideInstalled)
             {
@@ -343,6 +374,17 @@ namespace DS4WinWPF
                 // Might not be needed here
                 DS4Windows.Global.RefreshViGEmBusInfo();
 
+                // Load DS4Windows config if it exists
+                DS4Windows.Global.FindConfigLocation();
+                bool readAppConfig = DS4Windows.Global.Load();
+                if (readAppConfig)
+                {
+                    // Have app use selected culture
+                    SetUICulture(DS4Windows.Global.UseLang);
+                    DS4Windows.AppThemeChoice themeChoice = DS4Windows.Global.UseCurrentTheme;
+                    ChangeTheme(DS4Windows.Global.UseCurrentTheme, false);
+                }
+
                 CreateBaseThread();
                 DS4Forms.WelcomeDialog dialog = new DS4Forms.WelcomeDialog(true);
                 dialog.ShowDialog();
@@ -422,9 +464,7 @@ namespace DS4WinWPF
                     finally
                     {
                         // Release the result MMF file in the client process before releasing the mtx and letting other client process to proceed with the same MMF file
-                        if (ipcResultDataMMA != null) ipcResultDataMMA.Dispose();
                         if (ipcResultDataMMF != null) ipcResultDataMMF.Dispose();
-                        ipcResultDataMMA = null;
                         ipcResultDataMMF = null;
 
                         // If this was "Query.xxx" cmdline client call then release the inter-process mutex and let other concurrent clients to proceed (if there are anyone waiting for the MMF result file)
@@ -445,12 +485,6 @@ namespace DS4WinWPF
         private void CreateControlService(ArgumentParser parser)
         {
             controlThread = new Thread(() => {
-
-                if (!DS4Windows.Global.IsWin8OrGreater())
-                {
-                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                }
-
                 rootHub = new DS4Windows.ControlService(parser);
 
                 DS4Windows.Program.rootHub = rootHub;
@@ -468,11 +502,6 @@ namespace DS4WinWPF
         private void CreateBaseThread()
         {
             controlThread = new Thread(() => {
-                if (!DS4Windows.Global.IsWin8OrGreater())
-                {
-                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                }
-
                 DS4Windows.Program.rootHub = rootHub;
                 requestClient = new HttpClient();
                 collectTimer = new Timer(GarbageTask, null, 30000, 30000);
@@ -522,7 +551,7 @@ namespace DS4WinWPF
 
         public void CreateIPCClassNameMMF(IntPtr hWnd)
         {
-            if (ipcClassNameMMA != null) return; // Already holding a handle to MMF file. No need to re-write the data
+            if (ipcClassNameMMF != null) return; // Already holding a handle to MMF file. No need to re-write the data
 
             try
             {
@@ -532,8 +561,9 @@ namespace DS4WinWPF
                     byte[] buffer = ASCIIEncoding.ASCII.GetBytes(wndClassNameStr.ToString());
 
                     ipcClassNameMMF = MemoryMappedFile.CreateNew("DS4Windows_IPCClassName.dat", 128);
-                    ipcClassNameMMA = ipcClassNameMMF.CreateViewAccessor(0, buffer.Length);
-                    ipcClassNameMMA.WriteArray(0, buffer, 0, buffer.Length);
+                    MemoryMappedViewAccessor ipcClassNameMMA_Now = ipcClassNameMMF.CreateViewAccessor(0, buffer.Length);
+                    ipcClassNameMMA_Now.WriteArray(0, buffer, 0, buffer.Length);
+                    ipcClassNameMMA_Now?.Dispose();
                     // The MMF file is alive as long this process holds the file handle open
                 }
             }
@@ -573,12 +603,11 @@ namespace DS4WinWPF
         {
             // Cmdline client process calls this to create the MMF file used in inter-process-communications. The background DS4Windows process 
             // uses WriteIPCResultDataMMF method to write a command result and the client process reads the result from the same MMF file.
-            if (ipcResultDataMMA != null) return; // Already holding a handle to MMF file. No need to re-write the data
+            if (ipcResultDataMMF != null) return; // Already holding a handle to MMF file. No need to re-write the data
 
             try
             {
                 ipcResultDataMMF = MemoryMappedFile.CreateNew("DS4Windows_IPCResultData.dat", 256);
-                ipcResultDataMMA = ipcResultDataMMF.CreateViewAccessor(0, 256);
                 // The MMF file is alive as long this process holds the file handle open
             }
             catch (Exception)
@@ -589,7 +618,7 @@ namespace DS4WinWPF
 
         private string WaitAndReadIPCResultDataMMF(EventWaitHandle ipcNotifyEvent)
         {
-            if (ipcResultDataMMA != null)
+            if (ipcResultDataMMF != null)
             {
                 // Wait until the inter-process-communication (IPC) result data is available and read the result
                 try
@@ -599,6 +628,7 @@ namespace DS4WinWPF
                     {
                         int strNullCharIdx;
                         byte[] buffer = new byte[256];
+                        MemoryMappedViewAccessor ipcResultDataMMA = ipcClassNameMMF.CreateViewAccessor(0, buffer.Length);
                         ipcResultDataMMA.ReadArray(0, buffer, 0, buffer.Length);
                         strNullCharIdx = Array.FindIndex(buffer, byteVal => byteVal == 0);
                         return ASCIIEncoding.ASCII.GetString(buffer, 0, (strNullCharIdx <= 1 ? 1 : strNullCharIdx));
@@ -664,7 +694,22 @@ namespace DS4WinWPF
         public void ChangeTheme(DS4Windows.AppThemeChoice themeChoice,
             bool fireChanged=true)
         {
-            if (themeLocs.TryGetValue(themeChoice, out string loc))
+            if (themeChoice == DS4Windows.AppThemeChoice.Default)
+            {
+                Application.Current.Resources.MergedDictionaries.Clear();
+
+                // Attempt to switch theme based on currently selected Windows apps theme mode
+                DS4Windows.AppThemeChoice implicitTheme = DS4Windows.Util.SystemAppsUsingDarkTheme() ?
+                    DS4Windows.AppThemeChoice.Dark : DS4Windows.AppThemeChoice.Light;
+                themeLocs.TryGetValue(implicitTheme, out string loc);
+                Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary() { Source = new Uri(loc, uriKind: UriKind.Relative) });
+
+                if (fireChanged)
+                {
+                    ThemeChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+            else if (themeLocs.TryGetValue(themeChoice, out string loc))
             {
                 Application.Current.Resources.MergedDictionaries.Clear();
                 Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary() { Source = new Uri(loc, uriKind: UriKind.Relative) });
@@ -714,6 +759,9 @@ namespace DS4WinWPF
                     DS4Windows.Global.Save();
                 }
 
+                // Reset timer
+                DS4Windows.Util.timeEndPeriod(1);
+
                 exitComThread = true;
                 if (threadComEvent != null)
                 {
@@ -723,7 +771,6 @@ namespace DS4WinWPF
                     threadComEvent.Close();
                 }
 
-                if (ipcClassNameMMA != null) ipcClassNameMMA.Dispose();
                 if (ipcClassNameMMF != null) ipcClassNameMMF.Dispose();
 
                 LogManager.Flush();

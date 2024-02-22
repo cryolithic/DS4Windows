@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
@@ -23,14 +41,21 @@ namespace DS4WinWPF.DS4Forms.ViewModels
         private MenuItem closeItem;
 
 
-        public string TooltipText { get => tooltipText;
+        public string TooltipText
+        {
+            get => tooltipText;
             set
             {
                 string temp = value;
                 if (value.Length > 63) temp = value.Substring(0, 63);
                 if (tooltipText == temp) return;
                 tooltipText = temp;
-                TooltipTextChanged?.Invoke(this, EventArgs.Empty);
+                //Trace.WriteLine(tooltipText);
+                try
+                {
+                    TooltipTextChanged?.Invoke(this, EventArgs.Empty);
+                }
+                catch (InvalidOperationException) { }
             }
         }
         public event EventHandler TooltipTextChanged;
@@ -79,7 +104,7 @@ namespace DS4WinWPF.DS4Forms.ViewModels
             minimizeItem.Click += MinimizeMenuItem_Click;
             openProgramItem = new MenuItem() { Header = "Open Program Folder" };
             openProgramItem.Click += OpenProgramFolderItem_Click;
-            closeItem = new MenuItem() { Header = "Exit (Middle Mouse)" }; ;
+            closeItem = new MenuItem() { Header = "Exit" };
             closeItem.Click += ExitMenuItem_Click;
 
             PopulateControllerList();
@@ -289,7 +314,10 @@ namespace DS4WinWPF.DS4Forms.ViewModels
 
         private void StartPopulateText(object sender, EventArgs e)
         {
-            PopulateToolText();
+            Application.Current.Dispatcher.BeginInvoke(() =>
+            {
+                PopulateToolText();
+            });
             //PopulateContextMenu();
         }
 
@@ -375,12 +403,19 @@ namespace DS4WinWPF.DS4Forms.ViewModels
 
         private void UpdateForBattery(object sender, EventArgs e)
         {
-            PopulateToolText();
+            // Force invoke from GUI thread
+            Application.Current.Dispatcher.BeginInvoke(() =>
+            {
+                PopulateToolText();
+            });
         }
 
         private void ClearToolText(object sender, EventArgs e)
         {
-            TooltipText = "DS4Windows";
+            Application.Current.Dispatcher.BeginInvoke(() =>
+            {
+                TooltipText = "DS4Windows";
+            });
             //contextMenu.Items.Clear();
         }
 

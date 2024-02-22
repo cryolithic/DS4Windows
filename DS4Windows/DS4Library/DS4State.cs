@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 
 namespace DS4Windows
 {
@@ -11,9 +29,10 @@ namespace DS4Windows
         public bool L1, L2Btn, L3, R1, R2Btn, R3;
         public bool Share, Options, PS, Mute, Touch1, Touch2, TouchButton, TouchRight,
             TouchLeft, Touch1Finger, Touch2Fingers, OutputTouchButton,
-            Capture, SideL, SideR;
+            Capture, SideL, SideR, FnL, FnR, BLP, BRP;
         public byte Touch1Identifier, Touch2Identifier;
         public byte LX, RX, LY, RY, L2, R2;
+        public byte L2Raw, R2Raw;
         public byte FrameCounter; // 0, 1, 2...62, 63, 0....
         public byte TouchPacketCounter; // we break these out automatically
         public byte Battery; // 0 for charging, 10/20/30/40/50/60/70/80/90/100 for percentage of full
@@ -53,10 +72,12 @@ namespace DS4Windows
             L1 = L2Btn = L3 = R1 = R2Btn = R3 = false;
             Share = Options = PS = Mute = Touch1 = Touch2 = TouchButton =
                 OutputTouchButton = TouchRight = TouchLeft =
-                Capture = SideL = SideR = false;
+                Capture = SideL = SideR =
+                FnL = FnR = BLP = BRP = false;
             Touch1Finger = Touch2Fingers = false;
             LX = RX = LY = RY = 128;
             L2 = R2 = 0;
+            L2Raw = R2Raw = 0;
             FrameCounter = 255; // only actually has 6 bits, so this is a null indicator
             TouchPacketCounter = 255; // 8 bits, no great junk value
             Battery = 0;
@@ -92,16 +113,22 @@ namespace DS4Windows
             DpadRight = state.DpadRight;
             L1 = state.L1;
             L2 = state.L2;
+            L2Raw = state.L2Raw;
             L2Btn = state.L2Btn;
             L3 = state.L3;
             R1 = state.R1;
             R2 = state.R2;
+            R2Raw = state.R2Raw;
             R2Btn = state.R2Btn;
             R3 = state.R3;
             Share = state.Share;
             Options = state.Options;
             PS = state.PS;
             Mute = state.Mute;
+            FnL = state.FnL;
+            FnR = state.FnR;
+            BLP = state.BLP;
+            BRP = state.BRP;
             Capture = state.Capture;
             SideL = state.SideL;
             SideR = state.SideR;
@@ -160,16 +187,22 @@ namespace DS4Windows
             state.DpadRight = DpadRight;
             state.L1 = L1;
             state.L2 = L2;
+            state.L2Raw = L2Raw;
             state.L2Btn = L2Btn;
             state.L3 = L3;
             state.R1 = R1;
             state.R2 = R2;
+            state.R2Raw = R2Raw;
             state.R2Btn = R2Btn;
             state.R3 = R3;
             state.Share = Share;
             state.Options = Options;
             state.PS = PS;
             state.Mute = Mute;
+            state.FnL = FnL;
+            state.FnR = FnR;
+            state.BLP = BLP;
+            state.BRP = BRP;
             state.Capture = Capture;
             state.SideL = SideL;
             state.SideR = SideR;
@@ -242,17 +275,25 @@ namespace DS4Windows
             RYUnit = Math.Abs(Math.Sin(RSAngleRad));
         }
 
-        public void rotateLSCoordinates(double rotation)
+        /// <summary>
+        /// Rotate LX and LY by a rotation angle (radians)
+        /// </summary>
+        /// <param name="rotationRad">Rotation angle in radians</param>
+        public void rotateLSCoordinates(double rotationRad)
         {
-            double sinAngle = Math.Sin(rotation), cosAngle = Math.Cos(rotation);
+            double sinAngle = Math.Sin(rotationRad), cosAngle = Math.Cos(rotationRad);
             double tempLX = LX - 128.0, tempLY = LY - 128.0;
             LX = (Byte)(Global.Clamp(-128.0, (tempLX * cosAngle - tempLY * sinAngle), 127.0) + 128.0);
             LY = (Byte)(Global.Clamp(-128.0, (tempLX * sinAngle + tempLY * cosAngle), 127.0) + 128.0);
         }
 
-        public void rotateRSCoordinates(double rotation)
+        /// <summary>
+        /// Rotate RX and RY by a rotation angle (radians)
+        /// </summary>
+        /// <param name="rotationRad">Rotation angle in radians</param>
+        public void rotateRSCoordinates(double rotationRad)
         {
-            double sinAngle = Math.Sin(rotation), cosAngle = Math.Cos(rotation);
+            double sinAngle = Math.Sin(rotationRad), cosAngle = Math.Cos(rotationRad);
             double tempRX = RX - 128.0, tempRY = RY - 128.0;
             RX = (Byte)(Global.Clamp(-128.0, (tempRX * cosAngle - tempRY * sinAngle), 127.0) + 128.0);
             RY = (Byte)(Global.Clamp(-128.0, (tempRX * sinAngle + tempRY * cosAngle), 127.0) + 128.0);

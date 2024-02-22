@@ -1,7 +1,26 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
@@ -11,23 +30,50 @@ namespace DS4Windows
 {
     public class Xbox360OutDevice : OutputDevice
     {
+        [Flags]
+        public enum X360Features : ushort
+        {
+            XInputSlotNum = 0x01
+        }
+
         //private const int inputResolution = 127 - (-128);
         //private const float reciprocalInputResolution = 1 / (float)inputResolution;
         private const float recipInputPosResolution = 1 / 127f;
         private const float recipInputNegResolution = 1 / 128f;
         private const int outputResolution = 32767 - (-32768);
         public const string devType = "X360";
-
+        private const int USER_INDEX_WAIT = 250;
         public IXbox360Controller cont;
         //public Xbox360FeedbackReceivedEventHandler forceFeedbackCall;
         // Input index, Xbox360FeedbackReceivedEventHandler instance
         public Dictionary<int, Xbox360FeedbackReceivedEventHandler> forceFeedbacksDict =
             new Dictionary<int, Xbox360FeedbackReceivedEventHandler>();
 
+        private const int XINPUT_SLOT_NUM_DEFAULT = -1;
+        private const int MAX_XINPUT_SLOT_NUM = 8;
+        private int _xInputSlotNum = XINPUT_SLOT_NUM_DEFAULT;
+        public int XinputSlotNum
+        {
+            get => _xInputSlotNum;
+            set
+            {
+                if (value >= 0 && value < MAX_XINPUT_SLOT_NUM) _xInputSlotNum = value;
+            }
+        }
+
+        private X360Features _features;
+        public X360Features Features => _features;
+
         public Xbox360OutDevice(ViGEmClient client)
         {
             cont = client.CreateXbox360Controller();
             cont.AutoSubmitReport = false;
+        }
+
+        public Xbox360OutDevice(ViGEmClient client, X360Features features) :
+            this(client)
+        {
+            this._features = features;
         }
 
         public override void ConvertandSendReport(DS4State state, int device)
@@ -150,6 +196,23 @@ namespace DS4Windows
         {
             cont.Connect();
             connected = true;
+
+            if (_features.HasFlag(X360Features.XInputSlotNum))
+            {
+                // Need a delay here
+                Thread.Sleep(USER_INDEX_WAIT);
+                try
+                {
+                    XinputSlotNum = cont.UserIndex;
+                }
+                catch (Exception)
+                {
+                    // Failed to grab xinput slot number. Set default
+                    // slot number and remove feature flag
+                    _xInputSlotNum = XINPUT_SLOT_NUM_DEFAULT;
+                    _features -= X360Features.XInputSlotNum;
+                }
+            }
         }
         public override void Disconnect()
         {

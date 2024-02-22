@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Runtime.InteropServices;
 using System.Security;
 
@@ -311,24 +329,6 @@ namespace DS4Windows
         private static extern uint SendInput(uint numberOfInputs, INPUT[] inputs, int sizeOfInputs);
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern ushort MapVirtualKey(uint uCode, uint uMapType);
-        [DllImport("user32.dll", SetLastError = true)]
-        static extern void keybd_event(byte bVk, byte bScan, int dwFlags, int dwExtraInfo);
-
-        //Not used, just here
-        public static void DownKeys(ushort key)
-        {
-            keybd_event((byte)key, 0, (int)0, 0);
-        }
-
-        public static void PressKeys(ushort key)
-        {
-            keybd_event((byte)key, 0, (int)KEYEVENTF_EXTENDEDKEY, 0);
-        }
-
-        public static void ReleaseKeys(ushort key)
-        {
-            keybd_event((byte)key, 0, (int)KEYEVENTF_KEYUP, 0);
-        }
     }
 }
 

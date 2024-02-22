@@ -55,6 +55,9 @@ namespace DS4WinWPF.DS4Forms
 
         private NonFormTimer inputTimer;
 
+        private TouchButtonUserControl touchButtonUC;
+        private ContentControl activeTouchButtonDisplayControl;
+
         public ProfileEditor(int device)
         {
             InitializeComponent();
@@ -68,11 +71,15 @@ namespace DS4WinWPF.DS4Forms
             mappingListVM = new MappingListViewModel(deviceNum, profileSettingsVM.ContType);
             specialActionsVM = new SpecialActionsListViewModel(device);
 
+            touchButtonUC = new TouchButtonUserControl(device);
+            TouchpadButtonControlDisplaySetup();
+
             RemoveHoverBtnText();
             PopulateHoverImages();
             PopulateHoverLocations();
             PopulateHoverIndexes();
             PopulateReverseHoverIndexes();
+            PopulateGyroActionsTriggersMenu();
 
             AssignTiltAssociation();
             AssignSwipeAssociation();
@@ -83,6 +90,21 @@ namespace DS4WinWPF.DS4Forms
             inputTimer = new NonFormTimer(100);
             inputTimer.Elapsed += InputDS4;
             SetupEvents();
+        }
+
+        private void PopulateGyroActionsTriggersMenu()
+        {
+            profileSettingsVM.CreateGyroTriggerMenuItems(gyroControlsTrigBtn.ContextMenu,
+                GyroControlsMenuItem_Click);
+
+            profileSettingsVM.CreateGyroTriggerMenuItems(gyroMouseTrigBtn.ContextMenu,
+                GyroMouseTrigMenuItem_Click);
+
+            profileSettingsVM.CreateGyroTriggerMenuItems(gyroMouseStickTrigBtn.ContextMenu,
+                GyroMouseStickTrigMenuItem_Click);
+
+            profileSettingsVM.CreateGyroTriggerMenuItems(gyroSwipeTrigBtn.ContextMenu,
+                GyroSwipeTrigMenuItem_Click);
         }
 
         private void SetupEvents()
@@ -98,6 +120,81 @@ namespace DS4WinWPF.DS4Forms
             profileSettingsVM.R2DeadZoneChanged += UpdateReadingsR2DeadZone;
             profileSettingsVM.SXDeadZoneChanged += UpdateReadingsSXDeadZone;
             profileSettingsVM.SZDeadZoneChanged += UpdateReadingsSZDeadZone;
+            profileSettingsVM.TouchpadOutputIndexChanged += TouchpadOutputDisplayChange;
+        }
+
+        private void UnregisterEvents()
+        {
+            gyroOutModeCombo.SelectionChanged -= GyroOutModeCombo_SelectionChanged;
+            outConTypeCombo.SelectionChanged -= OutConTypeCombo_SelectionChanged;
+            mappingListBox.SelectionChanged -= MappingListBox_SelectionChanged;
+            Closed -= ProfileEditor_Closed;
+
+            profileSettingsVM.LSDeadZoneChanged -= UpdateReadingsLsDeadZone;
+            profileSettingsVM.RSDeadZoneChanged -= UpdateReadingsRsDeadZone;
+            profileSettingsVM.L2DeadZoneChanged -= UpdateReadingsL2DeadZone;
+            profileSettingsVM.R2DeadZoneChanged -= UpdateReadingsR2DeadZone;
+            profileSettingsVM.SXDeadZoneChanged -= UpdateReadingsSXDeadZone;
+            profileSettingsVM.SZDeadZoneChanged -= UpdateReadingsSZDeadZone;
+            profileSettingsVM.TouchpadOutputIndexChanged -= TouchpadOutputDisplayChange;
+
+            axialLSStickControl.AxialVM.DeadZoneXChanged -= UpdateReadingsLsDeadZoneX;
+            axialLSStickControl.AxialVM.DeadZoneYChanged -= UpdateReadingsLsDeadZoneY;
+            axialRSStickControl.AxialVM.DeadZoneXChanged -= UpdateReadingsRsDeadZoneX;
+            axialRSStickControl.AxialVM.DeadZoneYChanged -= UpdateReadingsRsDeadZoneY;
+
+            inputTimer.Stop();
+            inputTimer.Elapsed -= InputDS4;
+            inputTimer = null;
+
+            StopEditorBindings();
+        }
+
+        /// <summary>
+        /// Place touchpad button mode options UserControl in active Touchpad TabItem.
+        /// Applicable TabItem control needs to contain a ContentControl
+        /// </summary>
+        private void TouchpadButtonControlDisplaySetup()
+        {
+            ResetTouchContentControls();
+
+            switch (profileSettingsVM.TouchpadOutputIndex)
+            {
+                case 1:
+                    touchContentControl2.Content = touchButtonUC;
+                    activeTouchButtonDisplayControl = touchContentControl2;
+                    break;
+                case 2:
+                    touchContentControl4.Content = touchButtonUC;
+                    activeTouchButtonDisplayControl = touchContentControl4;
+                    break;
+                case 3:
+                    touchContentControl3.Content = touchButtonUC;
+                    activeTouchButtonDisplayControl = touchContentControl3;
+                    break;
+                case 4:
+                    break;
+
+                case 0:
+                default:
+                    touchContentControl1.Content = touchButtonUC;
+                    activeTouchButtonDisplayControl = touchContentControl1;
+                    break;
+            }
+        }
+
+        private void ResetTouchContentControls()
+        {
+            if (activeTouchButtonDisplayControl != null)
+            {
+                activeTouchButtonDisplayControl.Content = null;
+                activeTouchButtonDisplayControl = null;
+            }
+        }
+
+        private void TouchpadOutputDisplayChange(object sender, EventArgs e)
+        {
+            TouchpadButtonControlDisplaySetup();
         }
 
         private void UpdateReadingsSZDeadZone(object sender, EventArgs e)
@@ -253,6 +350,11 @@ namespace DS4WinWPF.DS4Forms
             hoverIndexes[swipeDownBtn] = 38;
             hoverIndexes[swipeLeftBtn] = 39;
             hoverIndexes[swipeRightBtn] = 40;
+            
+            hoverIndexes[fnlConBtn] = 41;
+            hoverIndexes[fnrConBtn] = 42;
+            hoverIndexes[brpConBtn] = 43;
+            hoverIndexes[blpConBtn] = 44;
         }
 
         private void PopulateHoverLocations()
@@ -357,6 +459,11 @@ namespace DS4WinWPF.DS4Forms
             rightConBtn.Content = "";
             downConBtn.Content = "";
             leftConBtn.Content = "";
+
+            fnlConBtn.Content = "";
+            fnrConBtn.Content = "";
+            blpConBtn.Content = "";
+            brpConBtn.Content = "";
         }
 
         private void PopulateHoverImages()
@@ -514,6 +621,11 @@ namespace DS4WinWPF.DS4Forms
             hoverImages[rightConBtn] = rightHover;
             hoverImages[downConBtn] = downHover;
             hoverImages[leftConBtn] = leftHover;
+
+            hoverImages[fnlConBtn] = guideHover;
+            hoverImages[fnrConBtn] = guideHover;
+            hoverImages[blpConBtn] = guideHover;
+            hoverImages[brpConBtn] = guideHover;
         }
 
         public void Reload(int device, ProfileEntity profile = null)
@@ -633,6 +745,10 @@ namespace DS4WinWPF.DS4Forms
             mappingListBox.DataContext = null;
             specialActionsTab.DataContext = null;
             lightbarRect.DataContext = null;
+
+            touchButtonUC.UnregisterDataContext();
+            axialLSStickControl.UnregisterDataContext();
+            axialRSStickControl.UnregisterDataContext();
         }
 
         private void RefreshEditorBindings()
@@ -665,7 +781,24 @@ namespace DS4WinWPF.DS4Forms
                 App.rootHub.setRumble(0, 0, profileSettingsVM.FuncDevNum);
             }
             Global.outDevTypeTemp[deviceNum] = OutContType.X360;
-            Global.LoadProfile(deviceNum, false, App.rootHub);
+            // Run profile loading in Task. Need to still wait for Task to finish
+            Task.Run(() =>
+            {
+                DS4Device device = deviceNum >= 0 && deviceNum < ControlService.CURRENT_DS4_CONTROLLER_LIMIT ?
+                    App.rootHub.DS4Controllers[deviceNum] : null;
+                if (device != null)
+                {
+                    device.HaltReportingRunAction(() =>
+                    {
+                        Global.LoadProfile(deviceNum, false, App.rootHub);
+                    });
+                }
+                else
+                {
+                    Global.LoadProfile(deviceNum, false, App.rootHub);
+                }
+            });
+
             Closed?.Invoke(this, EventArgs.Empty);
         }
 
@@ -907,9 +1040,19 @@ namespace DS4WinWPF.DS4Forms
                     bool rumbleActive = profileSettingsVM.HeavyRumbleActive;
                     if (!rumbleActive)
                     {
+                        var rumbleBoost = profileSettingsVM.RumbleBoost;
+
+                        // Check if device is DualSense and adjust/update accordingly
+                        if (d is DS4Windows.InputDevices.DualSenseDevice dualsense)
+                        {
+                            UpdateDualSenseRumble(dualsense);
+                            if (!profileSettingsVM.EnableGenericRumbleStrRescaleForDualSenseDevices)
+                                rumbleBoost = 100;
+                        }
+
                         profileSettingsVM.HeavyRumbleActive = true;
                         d.setRumble(d.RightLightFastRumble,
-                            (byte)Math.Min(255, 255 * profileSettingsVM.RumbleBoost / 100));
+                            (byte)Math.Min(255, 255 * rumbleBoost / 100));
                         heavyRumbleTestBtn.Content = Properties.Resources.StopHText;
                     }
                     else
@@ -928,13 +1071,24 @@ namespace DS4WinWPF.DS4Forms
             if (deviceNum < ControlService.CURRENT_DS4_CONTROLLER_LIMIT)
             {
                 DS4Device d = App.rootHub.DS4Controllers[deviceNum];
+
                 if (d != null)
                 {
                     bool rumbleActive = profileSettingsVM.LightRumbleActive;
                     if (!rumbleActive)
                     {
+                        var rumbleBoost = profileSettingsVM.RumbleBoost;
+
+                        // Check if device is DualSense and adjust/update accordingly
+                        if (d is DS4Windows.InputDevices.DualSenseDevice dualsense)
+                        {
+                            UpdateDualSenseRumble(dualsense);
+                            if (!profileSettingsVM.EnableGenericRumbleStrRescaleForDualSenseDevices)
+                                rumbleBoost = 100;
+                        }
+
                         profileSettingsVM.LightRumbleActive = true;
-                        d.setRumble((byte)Math.Min(255, 255 * profileSettingsVM.RumbleBoost / 100),
+                        d.setRumble((byte)Math.Min(255, 255 * rumbleBoost / 100),
                             d.LeftHeavySlowRumble);
                         lightRumbleTestBtn.Content = Properties.Resources.StopLText;
                     }
@@ -946,6 +1100,27 @@ namespace DS4WinWPF.DS4Forms
                     }
                 }
             }
+        }
+
+        private void UpdateDualSenseRumble(DS4Windows.InputDevices.DualSenseDevice dualsense)
+        {
+                switch ((DS4Windows.InputDevices.DualSenseDevice.RumbleEmulationMode)profileSettingsVM.DualSenseRumbleEmulationPerIndex)
+                {
+                    case DS4Windows.InputDevices.DualSenseDevice.RumbleEmulationMode.Disabled:
+                        dualsense.UseRumble = false;
+                        dualsense.UseAccurateRumble = false;
+                        break;
+                    case DS4Windows.InputDevices.DualSenseDevice.RumbleEmulationMode.Legacy:
+                        dualsense.UseRumble = true;
+                        dualsense.UseAccurateRumble = false;
+                        break;
+                    case DS4Windows.InputDevices.DualSenseDevice.RumbleEmulationMode.Accurate:
+                    default:
+                        dualsense.UseRumble = true;
+                        dualsense.UseAccurateRumble = true;
+                        break;
+                }
+                dualsense.HapticPowerLevel = (byte)profileSettingsVM.DualSenseHapticPowerLevelPerIndex;
         }
 
         private void CustomEditorBtn_Click(object sender, RoutedEventArgs e)
@@ -1267,6 +1442,10 @@ namespace DS4WinWPF.DS4Forms
                     case DS4Controls.RYPos: index = 27; break;
                     case DS4Controls.RXNeg: index = 28; break;
                     case DS4Controls.RXPos: index = 29; break;
+                    case DS4Controls.FnL: index = 30; break;
+                    case DS4Controls.FnR: index = 31; break;
+                    case DS4Controls.BLP: index = 32; break;
+                    case DS4Controls.BRP: index = 33; break;
                     default: break;
                 }
 
@@ -1291,6 +1470,7 @@ namespace DS4WinWPF.DS4Forms
             inputTimer.Stop();
             conReadingsUserCon.EnableControl(false);
             Global.CacheExtraProfileInfo(profileSettingsVM.Device);
+            UnregisterEvents();
         }
 
         private void UseControllerReadoutCk_Click(object sender, RoutedEventArgs e)
@@ -1511,6 +1691,15 @@ namespace DS4WinWPF.DS4Forms
             mpControl.UpdateMappingName();
             Global.CacheProfileCustomsFlags(profileSettingsVM.Device);
         }
+    }
+
+    public class ResourcePaths
+    {
+        public string SizePNG { get => $"{Global.RESOURCES_PREFIX}/size.png"; }
+        public string DS4ConfigPNG { get => $"{Global.RESOURCES_PREFIX}/DS4 Config.png"; }
+        public string DS4LightbarPNG { get => $"{Global.RESOURCES_PREFIX}/DS4 lightbar.png"; }
+        public string DS4ConfigRSPNG { get => $"{Global.RESOURCES_PREFIX}/DS4-Config_RS.png"; }
+        public string RainbowPNG { get => $"{Global.RESOURCES_PREFIX}/rainbow.png"; }
     }
 
     public class ControlIndexCheck

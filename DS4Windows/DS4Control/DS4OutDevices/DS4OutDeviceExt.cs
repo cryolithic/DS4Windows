@@ -1,10 +1,29 @@
-﻿using Nefarius.ViGEm.Client;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using Nefarius.ViGEm.Client;
+using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.DualShock4;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
+using System.Threading;
 
 namespace DS4Windows
 {
@@ -12,9 +31,25 @@ namespace DS4Windows
     {
         private byte[] rawOutReportEx = new byte[63];
         private DS4_REPORT_EX outDS4Report;
+        private Thread awaitOutBuffThread;
+        private bool awaitThreadLoopRunning;
+        public delegate void ReceivedOutBufferHandler(DS4OutDeviceExt sender,
+            byte[] reportData);
+
+        public event ReceivedOutBufferHandler ReceivedOutBuffer;
+
+        public Dictionary<int, ReceivedOutBufferHandler> outBufferFeedbacksDict =
+            new Dictionary<int, ReceivedOutBufferHandler>();
+        private CancellationTokenSource tokenSource;
 
         public DS4OutDeviceExt(ViGEmClient client) : base(client)
         {
+        }
+
+        public DS4OutDeviceExt(ViGEmClient client, bool useAwaitOutputBuffer) :
+            this(client)
+        {
+            canUseAwaitOutputBuffer = useAwaitOutputBuffer;
         }
 
         public override unsafe void ConvertandSendReport(DS4State state, int device)
@@ -49,10 +84,10 @@ namespace DS4Windows
 
                 if (state.L1) tempButtons |= DualShock4Button.ShoulderLeft.Value;
                 if (state.R1) tempButtons |= DualShock4Button.ShoulderRight.Value;
-                //if (state.L2Btn) tempButtons |= DualShock4Buttons.TriggerLeft;
-                //if (state.R2Btn) tempButtons |= DualShock4Buttons.TriggerRight;
-                if (state.L2 > 0) tempButtons |= DualShock4Button.TriggerLeft.Value;
-                if (state.R2 > 0) tempButtons |= DualShock4Button.TriggerRight.Value;
+                if (state.L2Btn) tempButtons |= DualShock4Button.TriggerLeft.Value;
+                if (state.R2Btn) tempButtons |= DualShock4Button.TriggerRight.Value;
+                //if (state.L2 > 0) tempButtons |= DualShock4Button.TriggerLeft.Value;
+                //if (state.R2 > 0) tempButtons |= DualShock4Button.TriggerRight.Value;
 
                 if (state.Triangle) tempButtons |= DualShock4Button.Triangle.Value;
                 if (state.Circle) tempButtons |= DualShock4Button.Circle.Value;
@@ -182,6 +217,129 @@ namespace DS4Windows
             if (submit)
             {
                 cont.SubmitRawReport(rawOutReportEx);
+            }
+        }
+
+        public override void StartOutputBufferThread()
+        {
+            if (awaitOutBuffThread == null)
+            {
+                awaitOutBuffThread = new Thread(RunFetchAwaitBufferThread);
+                awaitOutBuffThread.Name = "Virtual DS4 Output Buffer Thread";
+                awaitOutBuffThread.Priority = ThreadPriority.Normal;
+                awaitOutBuffThread.IsBackground = true;
+                awaitOutBuffThread.Start();
+            }
+        }
+
+        private void RunFetchAwaitBufferThread()
+        {
+            awaitThreadLoopRunning = false;
+            tokenSource = new CancellationTokenSource();
+            CancellationToken ct = tokenSource.Token;
+
+            // Add extra delay. Attempt to wait for ViGEmBus to be ready
+            Thread.Sleep(1000);
+
+            bool working = true;
+            awaitThreadLoopRunning = true;
+            while (working)
+            {
+                if (!ct.IsCancellationRequested)
+                {
+                    byte[] reportData = null;
+                    bool reportGrab = false;
+                    try
+                    {
+                        reportData = cont.AwaitRawOutputReport(100, out bool timedOut).ToArray();
+                        if (!timedOut)
+                        {
+                            reportGrab = true;
+                        }
+                    }
+                    catch (System.ComponentModel.Win32Exception)
+                    {
+                        // Will typically fall here after closing connection to
+                        // ViGEmBus if file handle is still open
+                        working = false;
+                    }
+                    catch (Exception)
+                    {
+                        working = false;
+                    }
+
+                    if (!working)
+                    {
+                        break;
+                    }
+
+                    if (reportGrab)
+                    {
+                        ReceivedOutBuffer?.Invoke(this, reportData);
+                    }
+                }
+                else
+                {
+                    working = false;
+                }
+            }
+
+            awaitThreadLoopRunning = false;
+        }
+
+        public override void RemoveFeedbacks()
+        {
+            if (!canUseAwaitOutputBuffer)
+            {
+                base.RemoveFeedbacks();
+            }
+            else
+            {
+                foreach (KeyValuePair<int, ReceivedOutBufferHandler> pair in outBufferFeedbacksDict)
+                {
+                    ReceivedOutBuffer -= pair.Value;
+                }
+
+                outBufferFeedbacksDict.Clear();
+            }
+        }
+
+        public override void RemoveFeedback(int inIdx)
+        {
+            if (!canUseAwaitOutputBuffer)
+            {
+                base.RemoveFeedback(inIdx);
+            }
+            else
+            {
+                if (outBufferFeedbacksDict.TryGetValue(inIdx, out ReceivedOutBufferHandler handler))
+                {
+                    ReceivedOutBuffer -= handler;
+                    outBufferFeedbacksDict.Remove(inIdx);
+                }
+            }
+        }
+
+        public override void Disconnect()
+        {
+            // Flag CancellationTokenSource before performing Disconnect.
+            // More of a precaution than anything
+            tokenSource?.Cancel();
+            base.Disconnect();
+
+            // Check if thread loop has started. If true, call Interrupt on the thread.
+            // Might be overkill but try anyway
+            if (awaitThreadLoopRunning)
+            {
+                if (awaitOutBuffThread != null)
+                {
+                    if (!awaitOutBuffThread.ThreadState.HasFlag(ThreadState.WaitSleepJoin))
+                    {
+                        awaitOutBuffThread.Interrupt();
+                    }
+
+                    awaitOutBuffThread.Join();
+                }
             }
         }
     }

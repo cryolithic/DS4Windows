@@ -1,14 +1,44 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
+using DS4Windows.StickModifiers;
+using DS4WinWPF.DS4Control;
 using Sensorit.Base;
 
 namespace DS4Windows
 {
     public class SquareStickInfo
     {
+        public const double DEFAULT_ROUNDNESS = 5.0;
+
         public bool lsMode;
         public bool rsMode;
-        public double lsRoundness = 5.0;
-        public double rsRoundness = 5.0;
+        public double lsRoundness = DEFAULT_ROUNDNESS;
+        public double rsRoundness = DEFAULT_ROUNDNESS;
+
+        public void Reset()
+        {
+            lsMode = false;
+            rsMode = false;
+            lsRoundness = DEFAULT_ROUNDNESS;
+            rsRoundness = DEFAULT_ROUNDNESS;
+        }
     }
 
     public class StickDeadZoneInfo
@@ -92,6 +122,9 @@ namespace DS4Windows
 
     public class TriggerDeadZoneZInfo
     {
+        public const int DEFAULT_MAX_ZONE = 100;
+        public const double DEFAULT_MAX_OUTPUT = 100.0;
+
         // Trigger deadzone is expressed in axis units (bad old convention)
         public byte deadZone;
 
@@ -108,7 +141,7 @@ namespace DS4Windows
         public event EventHandler DeadZoneChanged;
 
         public int antiDeadZone;
-        public int maxZone = 100;
+        public int maxZone = DEFAULT_MAX_ZONE;
         public int MaxZone
         {
             get => maxZone;
@@ -121,7 +154,7 @@ namespace DS4Windows
         }
         public event EventHandler MaxZoneChanged;
 
-        public double maxOutput = 100.0;
+        public double maxOutput = DEFAULT_MAX_OUTPUT;
 
         public double MaxOutput
         {
@@ -139,8 +172,8 @@ namespace DS4Windows
         {
             deadZone = 0;
             antiDeadZone = 0;
-            MaxZone = 100;
-            MaxOutput = 100.0;
+            MaxZone = DEFAULT_MAX_ZONE;
+            MaxOutput = DEFAULT_MAX_OUTPUT;
         }
 
         public void ResetEvents()
@@ -164,14 +197,17 @@ namespace DS4Windows
         public const double DEFAULT_BETA = 0.7;
         public const string DEFAULT_SMOOTH_TECHNIQUE = "one-euro";
         public const double DEFAULT_MIN_THRESHOLD = 1.0;
+        public const bool JITTER_COMPENSATION_DEFAULT = true;
 
         public bool enableSmoothing = false;
         public double smoothingWeight = 0.5;
         public SmoothingMethod smoothingMethod;
 
+
         public double minCutoff = DEFAULT_MINCUTOFF;
         public double beta = DEFAULT_BETA;
         public double minThreshold = DEFAULT_MIN_THRESHOLD;
+        public bool jitterCompensation = JITTER_COMPENSATION_DEFAULT;
 
         public delegate void GyroMouseInfoEventHandler(GyroMouseInfo sender, EventArgs args);
 
@@ -199,6 +235,16 @@ namespace DS4Windows
         }
         public event GyroMouseInfoEventHandler BetaChanged;
 
+        public bool JitterCompensation
+        {
+            get => jitterCompensation;
+            set
+            {
+                if (jitterCompensation == value) return;
+                jitterCompensation = value;
+            }
+        }
+
         public void Reset()
         {
             minCutoff = DEFAULT_MINCUTOFF;
@@ -207,6 +253,7 @@ namespace DS4Windows
             smoothingMethod = SmoothingMethod.None;
             smoothingWeight = 0.5;
             minThreshold = DEFAULT_MIN_THRESHOLD;
+            jitterCompensation = JITTER_COMPENSATION_DEFAULT;
         }
 
         public void ResetSmoothing()
@@ -223,19 +270,26 @@ namespace DS4Windows
         public void DetermineSmoothMethod(string identier)
         {
             ResetSmoothingMethods();
+            smoothingMethod = SmoothingMethodParse(identier);
+        }
 
-            switch (identier)
+        public static SmoothingMethod SmoothingMethodParse(string identifier)
+        {
+            SmoothingMethod result = SmoothingMethod.None;
+            switch (identifier)
             {
                 case "weighted-average":
-                    smoothingMethod = SmoothingMethod.WeightedAverage;
+                    result = SmoothingMethod.WeightedAverage;
                     break;
                 case "one-euro":
-                    smoothingMethod = SmoothingMethod.OneEuro;
+                    result = SmoothingMethod.OneEuro;
                     break;
                 default:
-                    smoothingMethod = SmoothingMethod.None;
+                    result = SmoothingMethod.None;
                     break;
             }
+
+            return result;
         }
 
         public string SmoothMethodIdentifier()
@@ -302,23 +356,32 @@ namespace DS4Windows
         public const string DEFAULT_SMOOTH_TECHNIQUE = "one-euro";
         public const OutputStick DEFAULT_OUTPUT_STICK = OutputStick.RightStick;
         public const OutputStickAxes DEFAULT_OUTPUT_STICK_AXES = OutputStickAxes.XY;
+        public const double SMOOTHING_WEIGHT_DEFAULT = 0.5;
+        public const bool JITTER_COMPENSATION_DEFAULT = false;
+        public const int DEFAULT_DEADZONE = 30;
+        public const int DEFAULT_MAXZONE = 830;
+        public const double DEFAULT_ANTI_DEAD = 0.4;
+        public const double DEFAULT_MAX_OUTPUT = 100.0;
+        public const int DEFAULT_VERTICAL_SCALE = 100;
+        public const uint DEFAULT_INVERTED = 0;
 
-        public int deadZone;
-        public int maxZone;
-        public double antiDeadX;
-        public double antiDeadY;
-        public int vertScale;
+        public int deadZone = DEFAULT_DEADZONE;
+        public int maxZone = DEFAULT_MAXZONE;
+        public double antiDeadX = DEFAULT_ANTI_DEAD;
+        public double antiDeadY = DEFAULT_ANTI_DEAD;
+        public int vertScale = DEFAULT_VERTICAL_SCALE;
         public bool maxOutputEnabled;
-        public double maxOutput = 100.0;
+        public double maxOutput = DEFAULT_MAX_OUTPUT;
         // Flags representing invert axis choices
-        public uint inverted;
+        public uint inverted = DEFAULT_INVERTED;
         public bool useSmoothing;
-        public double smoothWeight;
+        public double smoothWeight = SMOOTHING_WEIGHT_DEFAULT;
         public SmoothingMethod smoothingMethod;
         public double minCutoff = DEFAULT_MINCUTOFF;
         public double beta = DEFAULT_BETA;
         public OutputStick outputStick = DEFAULT_OUTPUT_STICK;
         public OutputStickAxes outputStickDir = DEFAULT_OUTPUT_STICK_AXES;
+        public bool jitterCompensation = JITTER_COMPENSATION_DEFAULT;
 
         public delegate void GyroMouseStickInfoEventHandler(GyroMouseStickInfo sender,
             EventArgs args);
@@ -348,12 +411,22 @@ namespace DS4Windows
         }
         public event GyroMouseStickInfoEventHandler BetaChanged;
 
+        public bool JitterCompensation
+        {
+            get => jitterCompensation;
+            set
+            {
+                if (jitterCompensation == value) return;
+                jitterCompensation = value;
+            }
+        }
+
         public void Reset()
         {
-            deadZone = 30; maxZone = 830;
-            antiDeadX = 0.4; antiDeadY = 0.4;
-            inverted = 0; vertScale = 100;
-            maxOutputEnabled = false; maxOutput = 100.0;
+            deadZone = DEFAULT_DEADZONE; maxZone = DEFAULT_MAXZONE;
+            antiDeadX = DEFAULT_ANTI_DEAD; antiDeadY = DEFAULT_ANTI_DEAD;
+            inverted = DEFAULT_INVERTED; vertScale = DEFAULT_VERTICAL_SCALE;
+            maxOutputEnabled = false; maxOutput = DEFAULT_MAX_OUTPUT;
             outputStick = DEFAULT_OUTPUT_STICK;
             outputStickDir = DEFAULT_OUTPUT_STICK_AXES;
 
@@ -361,7 +434,8 @@ namespace DS4Windows
             beta = DEFAULT_BETA;
             smoothingMethod = SmoothingMethod.None;
             useSmoothing = false;
-            smoothWeight = 0.5;
+            smoothWeight = SMOOTHING_WEIGHT_DEFAULT;
+            jitterCompensation = JITTER_COMPENSATION_DEFAULT;
         }
 
         public void ResetSmoothing()
@@ -378,19 +452,26 @@ namespace DS4Windows
         public void DetermineSmoothMethod(string identier)
         {
             ResetSmoothingMethods();
+            smoothingMethod = SmoothingMethodParse(identier);
+        }
 
-            switch (identier)
+        public static SmoothingMethod SmoothingMethodParse(string identifier)
+        {
+            SmoothingMethod result = SmoothingMethod.None;
+            switch (identifier)
             {
                 case "weighted-average":
-                    smoothingMethod = SmoothingMethod.WeightedAverage;
+                    result = SmoothingMethod.WeightedAverage;
                     break;
                 case "one-euro":
-                    smoothingMethod = SmoothingMethod.OneEuro;
+                    result = SmoothingMethod.OneEuro;
                     break;
                 default:
-                    smoothingMethod = SmoothingMethod.None;
+                    result = SmoothingMethod.None;
                     break;
             }
+
+            return result;
         }
 
         public string SmoothMethodIdentifier()
@@ -501,6 +582,7 @@ namespace DS4Windows
 
     public class ButtonMouseInfo
     {
+        // 1.0 = 100%
         //public const double MOUSESTICKANTIOFFSET = 0.0128;
         public const double MOUSESTICKANTIOFFSET = 0.008;
         public const int DEFAULT_BUTTON_SENS = 25;
@@ -555,6 +637,36 @@ namespace DS4Windows
         }
     }
 
+    public class ButtonAbsMouseInfo
+    {
+        public const double WIDTH_DEFAULT = 1.0;
+        public const double HEIGHT_DEFAULT = 1.0;
+        public const double XCENTER_DEFAULT = 0.5;
+        public const double YCENTER_DEFAULT = 0.5;
+
+        public const bool SNAP_CENTER_DEFAULT = true;
+        public const double ANTI_RADIUS_DEFAULT = 0.0;
+
+        public double width = WIDTH_DEFAULT;
+        public double height = HEIGHT_DEFAULT;
+        public double xcenter = XCENTER_DEFAULT;
+        public double ycenter = YCENTER_DEFAULT;
+
+        public bool snapToCenter = SNAP_CENTER_DEFAULT;
+        public double antiRadius = ANTI_RADIUS_DEFAULT;
+
+        public void Reset()
+        {
+            width = WIDTH_DEFAULT;
+            height = HEIGHT_DEFAULT;
+            xcenter = XCENTER_DEFAULT;
+            ycenter = YCENTER_DEFAULT;
+
+            snapToCenter = SNAP_CENTER_DEFAULT;
+            antiRadius = ANTI_RADIUS_DEFAULT;
+        }
+    }
+
     public enum LightbarMode : uint
     {
         None,
@@ -564,6 +676,9 @@ namespace DS4Windows
 
     public class LightbarDS4WinInfo
     {
+        public const double DEFAULT_MAX_RAINBOW_SAT = 1.0;
+        public static DS4Color DEFAULT_CUSTOM_LED = new DS4Color(0, 0, 255);
+
         public bool useCustomLed;
         public bool ledAsBattery;
         public DS4Color m_CustomLed = new DS4Color(0, 0, 255);
@@ -572,7 +687,7 @@ namespace DS4Windows
         public DS4Color m_ChargingLed;
         public DS4Color m_FlashLed;
         public double rainbow;
-        public double maxRainbowSat = 1.0;
+        public double maxRainbowSat = DEFAULT_MAX_RAINBOW_SAT;
         public int flashAt; // Battery % when flashing occurs. <0 means disabled
         public byte flashType;
         public int chargingType;
@@ -580,7 +695,9 @@ namespace DS4Windows
 
     public class LightbarSettingInfo
     {
-        public LightbarMode mode = LightbarMode.DS4Win;
+        public const LightbarMode DEFAULT_MODE = LightbarMode.DS4Win;
+
+        public LightbarMode mode = DEFAULT_MODE;
         public LightbarDS4WinInfo ds4winSettings = new LightbarDS4WinInfo();
         public LightbarMode Mode
         {
@@ -707,6 +824,216 @@ namespace DS4Windows
         }
     }
 
+    public class TouchMouseStickInfo
+    {
+        public enum SmoothingMethod : byte
+        {
+            None,
+            OneEuro,
+        }
+
+        public enum OutputStick : byte
+        {
+            None,
+            LeftStick,
+            RightStick,
+        }
+
+        public enum OutputStickAxes : byte
+        {
+            None,
+            XY,
+            X,
+            Y
+        }
+
+        //public enum OutputCurve : ushort
+        //{
+        //    Linear,
+        //    EnhancedPrecision,
+        //    Quadratic,
+        //    Cubic,
+        //    EaseoutQuad,
+        //    EaseoutCubic,
+        //}
+
+        public const double DEFAULT_MINCUTOFF = 0.8;
+        public const double DEFAULT_BETA = 0.7;
+        //public const string DEFAULT_SMOOTH_TECHNIQUE = "one-euro";
+        public const OutputStick DEFAULT_OUTPUT_STICK = OutputStick.RightStick;
+        public const OutputStickAxes DEFAULT_OUTPUT_STICK_AXES = OutputStickAxes.XY;
+        public const int DEFAULT_DEADZONE = 0;
+        public const int MAX_ZONE_DEFAULT = 8;
+        public const double ANTI_DEADZONE_DEFAULT = 0.40;
+        public const bool TRACKBALL_MODE_DEFAULT = true;
+        public const double TRACKBALL_FRICTION_DEFAULT = 10.0;
+        public const int TRACKBALL_INIT_FICTION = 10;
+        public const StickOutCurve.Curve OUTPUT_CURVE_DEFAULT = StickOutCurve.Curve.Linear;
+        public const double ANG_DEGREE_DEFAULT = 0.0;
+        public const double ANG_RAD_DEFAULT = ANG_DEGREE_DEFAULT * Math.PI / 180.0;
+        public const int DEFAULT_VERT_SCALE = 100;
+        public const double DEFAULT_MAX_OUTPUT = 100.0;
+        public const uint DEFAULT_INVERTED = 0;
+        public const bool DEFAULT_MAX_OUTPUT_ENABLED = false;
+
+        public int deadZone = DEFAULT_DEADZONE;
+        public int maxZone = MAX_ZONE_DEFAULT;
+        public double antiDeadX = ANTI_DEADZONE_DEFAULT;
+        public double antiDeadY = ANTI_DEADZONE_DEFAULT;
+        public int vertScale = DEFAULT_VERT_SCALE;
+        public bool maxOutputEnabled = DEFAULT_MAX_OUTPUT_ENABLED;
+        public double maxOutput = DEFAULT_MAX_OUTPUT;
+        // Flags representing invert axis choices
+        public uint inverted = DEFAULT_INVERTED;
+        //public bool useSmoothing;
+        public SmoothingMethod smoothingMethod;
+        public double minCutoff = DEFAULT_MINCUTOFF;
+        public double beta = DEFAULT_BETA;
+        public OutputStick outputStick = DEFAULT_OUTPUT_STICK;
+        public OutputStickAxes outputStickDir = DEFAULT_OUTPUT_STICK_AXES;
+        public bool trackballMode = TRACKBALL_MODE_DEFAULT;
+        public double trackballFriction = TRACKBALL_FRICTION_DEFAULT;
+        //public double trackballAccel = 0.0;
+        public StickOutCurve.Curve outputCurve;
+        public double rotationRad = ANG_RAD_DEFAULT;
+
+        public delegate void TouchMouseStickInfoEventHandler(TouchMouseStickInfo sender,
+            EventArgs args);
+
+        public double MinCutoff
+        {
+            get => minCutoff;
+            set
+            {
+                if (minCutoff == value) return;
+                minCutoff = value;
+                MinCutoffChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        public event TouchMouseStickInfoEventHandler MinCutoffChanged;
+
+        public double Beta
+        {
+            get => beta;
+            set
+            {
+                if (beta == value) return;
+                beta = value;
+                BetaChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        public event TouchMouseStickInfoEventHandler BetaChanged;
+
+        public bool UseSmoothing
+        {
+            get => smoothingMethod != SmoothingMethod.None;
+            set
+            {
+                if (value)
+                {
+                    smoothingMethod = SmoothingMethod.OneEuro;
+                }
+                else
+                {
+                    smoothingMethod = SmoothingMethod.None;
+                }
+            }
+        }
+
+        public void Reset()
+        {
+            deadZone = DEFAULT_DEADZONE; maxZone = MAX_ZONE_DEFAULT;
+            antiDeadX = ANTI_DEADZONE_DEFAULT; antiDeadY = ANTI_DEADZONE_DEFAULT;
+            inverted = DEFAULT_INVERTED; vertScale = DEFAULT_VERT_SCALE;
+            maxOutputEnabled = DEFAULT_MAX_OUTPUT_ENABLED; maxOutput = DEFAULT_MAX_OUTPUT;
+            outputStick = DEFAULT_OUTPUT_STICK;
+            outputStickDir = DEFAULT_OUTPUT_STICK_AXES;
+            trackballMode = TRACKBALL_MODE_DEFAULT;
+            trackballFriction = TRACKBALL_FRICTION_DEFAULT;
+            //trackballAccel = TRACKBALL_RADIUS * trackballFriction / TRACKBALL_INERTIA;
+            outputCurve = OUTPUT_CURVE_DEFAULT;
+            rotationRad = ANG_RAD_DEFAULT;
+
+            minCutoff = DEFAULT_MINCUTOFF;
+            beta = DEFAULT_BETA;
+            smoothingMethod = SmoothingMethod.None;
+            //useSmoothing = false;
+            RemoveRefreshEvents();
+        }
+
+        public void ResetSmoothing()
+        {
+            //useSmoothing = false;
+            ResetSmoothingMethods();
+        }
+
+        public void ResetSmoothingMethods()
+        {
+            smoothingMethod = SmoothingMethod.None;
+        }
+
+        //public void DetermineSmoothMethod(string identier)
+        //{
+        //    ResetSmoothingMethods();
+
+        //    switch (identier)
+        //    {
+        //        case "one-euro":
+        //            smoothingMethod = SmoothingMethod.OneEuro;
+        //            break;
+        //        default:
+        //            smoothingMethod = SmoothingMethod.None;
+        //            break;
+        //    }
+        //}
+
+        //public string SmoothMethodIdentifier()
+        //{
+        //    string result = "none";
+        //    switch (smoothingMethod)
+        //    {
+        //        case SmoothingMethod.OneEuro:
+        //            result = "one-euro";
+        //            break;
+        //        default:
+        //            break;
+        //    }
+
+        //    return result;
+        //}
+
+        public void SetRefreshEvents(OneEuroFilter euroFilter)
+        {
+            BetaChanged += (sender, args) =>
+            {
+                euroFilter.Beta = beta;
+            };
+
+            MinCutoffChanged += (sender, args) =>
+            {
+                euroFilter.MinCutoff = minCutoff;
+            };
+        }
+
+        public void RemoveRefreshEvents()
+        {
+            BetaChanged = null;
+            MinCutoffChanged = null;
+        }
+
+        public bool OutputHorizontal()
+        {
+            return outputStickDir == OutputStickAxes.XY ||
+                outputStickDir == OutputStickAxes.X;
+        }
+
+        public bool OutputVertical()
+        {
+            return outputStickDir == OutputStickAxes.XY ||
+                outputStickDir == OutputStickAxes.Y;
+        }
+    }
+
     public enum StickMode : uint
     {
         None,
@@ -808,8 +1135,11 @@ namespace DS4Windows
 
     public class StickControlSettings
     {
+        public DeltaAccelSettings deltaAccelSettings = new DeltaAccelSettings();
+
         public void Reset()
         {
+            deltaAccelSettings.Reset();
         }
     }
 
@@ -834,9 +1164,9 @@ namespace DS4Windows
 
     public class TriggerOutputSettings
     {
-        private const TwoStageTriggerMode DEFAULT_TRIG_MODE = TwoStageTriggerMode.Disabled;
-        private const int DEFAULT_HIP_TIME = 100;
-        private const InputDevices.TriggerEffects DEFAULT_TRIGGER_EFFECT = InputDevices.TriggerEffects.None;
+        public const TwoStageTriggerMode DEFAULT_TRIG_MODE = TwoStageTriggerMode.Disabled;
+        public const int DEFAULT_HIP_TIME = 100;
+        public const InputDevices.TriggerEffects DEFAULT_TRIGGER_EFFECT = InputDevices.TriggerEffects.None;
 
         //public TriggerMode mode = TriggerMode.Normal;
         public TwoStageTriggerMode twoStageMode = DEFAULT_TRIG_MODE;

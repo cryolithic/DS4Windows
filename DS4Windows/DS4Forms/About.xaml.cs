@@ -1,4 +1,22 @@
-﻿using DS4Windows;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using DS4Windows;
 using System.Windows;
 
 namespace DS4WinWPF.DS4Forms
@@ -12,28 +30,13 @@ namespace DS4WinWPF.DS4Forms
         {
             InitializeComponent();
 
-            string version = Global.exeversion;
-            headerLb.Content += version + ")";
+            string version = $"{Global.exeversion})";
+            headerLb.Content += version;
         }
 
         private void ChangeLogLink_Click(object sender, RoutedEventArgs e)
         {
             Util.StartProcessHelper("https://docs.google.com/document/d/1CovpH08fbPSXrC6TmEprzgPwCe0tTjQ_HTFfDotpmxk/edit?usp=sharing");
-        }
-
-        private void PaypalLink_Click(object sender, RoutedEventArgs e)
-        {
-            Util.StartProcessHelper("https://paypal.me/ryochan7");
-        }
-
-        private void PatreonLink_Click(object sender, RoutedEventArgs e)
-        {
-            Util.StartProcessHelper("https://patreon.com/user?u=501036");
-        }
-
-        private void SubscribeStartLink_Click(object sender, RoutedEventArgs e)
-        {
-            Util.StartProcessHelper("https://subscribestar.com/ryochan7");
         }
 
         private void SiteLink_Click(object sender, RoutedEventArgs e)
@@ -61,55 +64,39 @@ namespace DS4WinWPF.DS4Forms
             Util.StartProcessHelper("https://code.google.com/r/brianfundakowskifeldman-ds4windows/");
         }
 
-        private void YoutubeSocialBtn_Click(object sender, RoutedEventArgs e)
+        private void ViGEmBusLink_Click(object sender, RoutedEventArgs e)
         {
-            Util.StartProcessHelper("https://www.youtube.com/channel/UCIoUA_XLlCSZbvZGeg3Byeg");
+            Util.StartProcessHelper("https://vigem.org/");
         }
 
-        private void BittubeSocialBtn_Click(object sender, RoutedEventArgs e)
+        private void HidHideLink_Click(object sender, RoutedEventArgs e)
         {
-            Util.StartProcessHelper("https://bittube.tv/profile/ds4windows");
+            Util.StartProcessHelper("https://vigem.org/projects/HidHide/");
         }
 
-        private void TwitterSocialBtn_Click(object sender, RoutedEventArgs e)
+        private void Crc32Link_Click(object sender, RoutedEventArgs e)
         {
-            Util.StartProcessHelper("https://twitter.com/ds4windows");
+            Util.StartProcessHelper("https://github.com/dariogriffo/Crc32");
         }
 
-        private void MastodonSocialBtn_Click(object sender, RoutedEventArgs e)
+        private void OneEuroLink_Click(object sender, RoutedEventArgs e)
         {
-            Util.StartProcessHelper("https://fosstodon.org/@ds4windows");
+            Util.StartProcessHelper("http://cristal.univ-lille.fr/~casiez/1euro/");
         }
 
-        private void MindsSocialBtn_Click(object sender, RoutedEventArgs e)
+        private void FakerInputLink_Click(object sender, RoutedEventArgs e)
         {
-            Util.StartProcessHelper("https://www.minds.com/ds4windows/");
+            Util.StartProcessHelper("https://github.com/Ryochan7/FakerInput/");
         }
 
-        private void GithubSocialBtn_Click(object sender, RoutedEventArgs e)
+        private void HNotifyIconLink_Click(object sender, RoutedEventArgs e)
         {
-            Util.StartProcessHelper("https://github.com/Ryochan7/DS4Windows");
-        }
-    }
-
-    public class AboutImgPathLocations
-    {
-        private string gitHubImg =
-            $"{Global.RESOURCES_PREFIX}/social/GitHub-Mark-64px.png";
-        public string GitHubImg { get => gitHubImg; }
-
-        public AboutImgPathLocations()
-        {
-            App current = App.Current as App;
-            if (current != null)
-            {
-                PopulateFromAppResources(current);
-            }
+            Util.StartProcessHelper("https://github.com/HavenDV/H.NotifyIcon/");
         }
 
-        private void PopulateFromAppResources(App currentApp)
+        private void VJoyInterfaceLink_Click(object sender, RoutedEventArgs e)
         {
-            gitHubImg = $"{Global.RESOURCES_PREFIX}/social/{currentApp.FindResource("GitHubImg")}";
+            Util.StartProcessHelper("https://github.com/shauleiz/vJoy/tree/master/apps/common/vJoyInterfaceCS");
         }
     }
 }

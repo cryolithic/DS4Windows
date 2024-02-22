@@ -1,4 +1,22 @@
-﻿using System;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -257,6 +275,68 @@ namespace DS4WinWPF.DS4Forms.ViewModels
         public event EventHandler UnplugRequest;
         int idx;
 
+        public bool DisplayXInputSlotNum
+        {
+            get
+            {
+                bool result = false;
+
+                result = outSlotDevice.CurrentType == OutContType.X360 &&
+                    (outSlotDevice.OutputDevice as Xbox360OutDevice).Features.HasFlag(Xbox360OutDevice.X360Features.XInputSlotNum);
+
+                return result;
+            }
+        }
+
+
+        public string XInputSlotNum
+        {
+            get
+            {
+                var xinputSlot = "?";
+                if (outSlotDevice.CurrentType == OutContType.X360)
+                {
+                    var tempX360 = outSlotDevice.OutputDevice as Xbox360OutDevice;
+                    if (tempX360.XinputSlotNum >= 0) xinputSlot = $"{tempX360.XinputSlotNum + 1}";
+                }
+                return xinputSlot;
+            }
+
+        }
+
+        public event EventHandler DisplayXInputSlotNumChanged;
+        public event EventHandler XInputSlotNumChanged;
+
+        public string InputSlotNum
+        {
+            get
+            {
+                string result = "";
+                if (outSlotDevice.InputIndex != OutSlotDevice.INPUT_INDEX_DEFAULT)
+                {
+                    result = $"{outSlotDevice.InputIndex+1}";
+                }
+
+                return result;
+            }
+        }
+
+        public event EventHandler InputSlotNumChanged;
+
+        public string InputSlotDisplayString
+        {
+            get
+            {
+                string result = "";
+                if (outSlotDevice.InputIndex != OutSlotDevice.INPUT_INDEX_DEFAULT)
+                {
+                    result = $"{outSlotDevice.InputIndex + 1} ({outSlotDevice.InputDisplayString})";
+                }
+                return result;
+            }
+        }
+        public event EventHandler InputSlotDisplayStringChanged;
+
         public SlotDeviceEntry(OutSlotDevice outSlotDevice, int idx)
         {
             this.outSlotDevice = outSlotDevice;
@@ -387,6 +467,9 @@ namespace DS4WinWPF.DS4Forms.ViewModels
             CurrentTypeChanged?.Invoke(this, EventArgs.Empty);
             DesiredTypeChanged?.Invoke(this, EventArgs.Empty);
             BoundInputChanged?.Invoke(this, EventArgs.Empty);
+            XInputSlotNumChanged?.Invoke(this, EventArgs.Empty);
+            DisplayXInputSlotNumChanged?.Invoke(this, EventArgs.Empty);
+            InputSlotDisplayStringChanged?.Invoke(this, EventArgs.Empty);
             Dirty = false;
         }
 

@@ -1,10 +1,24 @@
-﻿using System;
-using System.Collections.Generic;
+﻿/*
+DS4Windows
+Copyright (C) 2023  Travis Nickles
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+using System;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
-using Microsoft.Win32;
 using Microsoft.Win32.TaskScheduler;
 using Task = Microsoft.Win32.TaskScheduler.Task;
 
@@ -15,7 +29,6 @@ namespace DS4WinWPF
     {
         public static string lnkpath = Environment.GetFolderPath(Environment.SpecialFolder.Startup) + "\\DS4Windows.lnk";
         private static string taskBatPath = Path.Combine(DS4Windows.Global.exedirpath, "task.bat");
-        private const string net5SubKey = @"SOFTWARE\dotnet\Setup\InstalledVersions";
 
         public static bool HasStartProgEntry()
         {
@@ -43,6 +56,9 @@ namespace DS4WinWPF
                     string app = DS4Windows.Global.exelocation;
                     lnk.TargetPath = DS4Windows.Global.exelocation;
                     lnk.Arguments = "-m";
+                    // Need to add the DS4Windows directory as cwd or
+                    // language assemblies cannot be discovered
+                    lnk.WorkingDirectory = DS4Windows.Global.exedirpath;
 
                     //lnk.TargetPath = Assembly.GetExecutingAssembly().Location;
                     //lnk.Arguments = "-m";
@@ -136,25 +152,6 @@ namespace DS4WinWPF
         {
             string lnkprogpath = ResolveShortcut(lnkpath);
             return lnkprogpath != DS4Windows.Global.exelocation;
-        }
-
-        public static Version NetVersionInstalled()
-        {
-            Version result = new Version("0.0.0");
-            string archLookup = Environment.Is64BitProcess ? "x64" : "x86";
-            using (RegistryKey baseKey = Registry.LocalMachine.OpenSubKey($@"{net5SubKey}\{archLookup}\sharedhost"))
-            {
-                if (baseKey != null)
-                {
-                    string tempVersion = baseKey.GetValue("Version")?.ToString() ?? string.Empty;
-                    if (!string.IsNullOrEmpty(tempVersion))
-                    {
-                        result = new Version(tempVersion);
-                    }
-                }
-            }
-
-            return result;
         }
 
         public static void LaunchOldTask()
